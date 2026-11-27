@@ -1,0 +1,22 @@
+{
+  // Run and Debug (F5): starts the development server and opens Edge with breakpoints in the .tsx files.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Déboguer l'application (Edge, port 5174)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://localhost:5174",
+      "webRoot": "${workspaceFolder}",
+      "preLaunchTask": "1. Développement (rechargement instantané, port 5174)"
+    },
+    {
+      "name": "Déboguer le serveur (port 5180, base de test)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server/index.mjs",
+      "env": { "PORT": "5180", "DB": "data/test.db" },
+      "console": "integratedTerminal"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  // ---- Editor
+  "editor.tabSize": 2,
+  "editor.formatOnSave": false,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.rulers": [200],
+  "files.eol": "\n",
+  "files.encoding": "utf8",
+  "files.insertFinalNewline": true,
+
+  // ---- TypeScript 7 (native preview extension)
+  "typescript.experimental.useTsgo": true,
+  "typescript.preferences.importModuleSpecifier": "relative",
+  "typescript.updateImportsOnFileMove.enabled": "always",
+
+  // ---- Tailwind CSS v4 (classes in className="…")
+  "files.associations": { "*.css": "tailwindcss" },
+  "tailwindCSS.experimental.configFile": "src/index.css",
+
+  // ---- Hide generated / heavy folders (still on disk)
+  "files.exclude": {
+    "**/node_modules": true,
+    "dist": true,
+    "logs": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "dist": true,
+    "data": true,
+    "logs": true,
+    "Sauvegardes": true,
+    "archive": true,
+    "package-lock.json": true
+  },
+
+  // ---- Explorer: group related files
+  "explorer.fileNesting.enabled": true,
+  "explorer.fileNesting.patterns": {
+    "package.json": "package-lock.json, tsconfig.json, vite.config.ts, .prettierrc, ecosystem.config.cjs",
+    "README.md": "CHANGELOG.md",
+    "Lancer.bat": "Lancer-reseau.bat, Installer-demarrage-auto.bat, Retirer-demarrage-auto.bat"
+  }
+}

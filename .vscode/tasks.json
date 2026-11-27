@@ -1,0 +1,58 @@
+{
+  // Terminal > Run Task… (or Ctrl+Shift+P → "Tasks: Run Task")
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Développement (rechargement instantané, port 5174)",
+      "type": "npm",
+      "script": "dev",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^$" },
+        "background": { "activeBegins": true, "beginsPattern": "VITE", "endsPattern": "Local:" }
+      },
+      "detail": "npm run dev — ouvre http://localhost:5174, utilise les données du serveur PM2 (port 5173)"
+    },
+    {
+      "label": "2. Vérifier le code (TypeScript)",
+      "type": "npm",
+      "script": "typecheck",
+      "group": "test",
+      "problemMatcher": ["$tsc"],
+      "detail": "npm run typecheck — liste les erreurs dans l'onglet Problèmes"
+    },
+    {
+      "label": "3. Mettre en production (build + redémarrer PM2)",
+      "type": "npm",
+      "script": "pm2:restart",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$tsc"],
+      "detail": "Ctrl+Shift+B — construit dist/ et relance le serveur sur le port 5173"
+    },
+    {
+      "label": "4. Journal du serveur (PM2)",
+      "type": "shell",
+      "command": "pm2 logs annotator --lines 50",
+      "isBackground": true,
+      "problemMatcher": [],
+      "detail": "Messages et erreurs du serveur en direct"
+    },
+    {
+      "label": "5. État du serveur (PM2)",
+      "type": "shell",
+      "command": "pm2 status",
+      "problemMatcher": []
+    },
+    {
+      "label": "6. Comptes : lister / réinitialiser un mot de passe",
+      "type": "shell",
+      "command": "npm run reset-password -- ${input:username} ${input:password}",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    { "id": "username", "type": "promptString", "description": "Identifiant (laisser vide pour lister les comptes)" },
+    { "id": "password", "type": "promptString", "description": "Nouveau mot de passe (6 caractères minimum)", "password": true }
+  ]
+}

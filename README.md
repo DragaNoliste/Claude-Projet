@@ -1,4 +1,4 @@
-# Industrial Photo Annotator
+# Controle Production
 
 Application web pour préparer les photos des **rapports journaliers** de chantier : chaque photo reçoit un cartouche professionnel avec le projet, le repère, la tâche réalisée et la date, en lot et en un clic.
 
@@ -33,11 +33,15 @@ Puis ouvrez <http://localhost:5173> dans Chrome ou Edge.
 
 ### Utilisation sur tablette / smartphone (même réseau Wi-Fi)
 
-```powershell
-npm run dev -- --host
-```
+Double-cliquez sur **`Lancer-reseau.bat`** (au lieu de `Lancer.bat`) : la fenêtre affiche l'adresse à ouvrir sur le téléphone / la tablette, par ex. `http://192.168.1.9:5173`.
 
-Vite affiche une adresse `http://192.168.x.x:5173` à ouvrir sur la tablette. Les données restent dans le navigateur de l'appareil utilisé.
+- Sur le PC lui-même, `http://localhost:5173` ; sur les autres appareils, `http://<IP du PC>:5173`.
+- **Toutes les données sont communes** : elles sont dans la base SQLite du PC (`data/annotator.db`). Les collègues voient
+  toutes les semaines et tous les rapports, avec les photos. Chacun se connecte avec son identifiant et son mot de passe (voir « Comptes, rôles et droits »).
+- Le PC doit rester allumé avec le serveur lancé (PM2 ou `Lancer.bat`).
+- Pare-feu : Node.js doit être autorisé pour le type de réseau du Wi-Fi (Public ou Privé). Si Windows le demande, autorisez-le.
+- Les Wi-Fi « invités » isolent souvent les appareils entre eux : l'application n'y est pas joignable. Utilisez le Wi-Fi principal.
+- Accès limité au réseau local : l'application n'est **pas** accessible depuis Internet.
 
 ### Version de production (optionnel)
 
@@ -47,6 +51,32 @@ npm run preview
 ```
 
 Le dossier `dist/` contient une version statique qui peut être hébergée sur n'importe quel serveur web interne.
+
+### Lancement permanent avec PM2 (recommandé pour un poste « serveur »)
+
+PM2 garde l'application lancée en arrière-plan (sans fenêtre à laisser ouverte) et la relance si elle s'arrête. Elle est servie en version de production sur `http://localhost:5173` et sur le réseau local (`http://<IP-du-PC>:5173`).
+
+Installation (une seule fois) :
+
+```powershell
+npm install -g pm2
+```
+
+Démarrer et mémoriser :
+
+```powershell
+npm run build
+pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+Raccourcis équivalents : `npm run pm2:start`, `npm run pm2:restart` (après une mise à jour du code), `npm run pm2:stop`, `npm run pm2:logs`.
+
+Commandes utiles : `pm2 ls` (état), `pm2 logs annotator` (journal), `pm2 restart annotator`, `pm2 stop annotator`.
+
+> Le fichier s'appelle `ecosystem.config.cjs` (et non `.js`) car le projet est en module ES (`"type": "module"`) ; PM2 le lit de la même façon.
+> Après un redémarrage de Windows, tapez `pm2 resurrect` pour relancer l'application enregistrée par `pm2 save` (ou configurez un démarrage automatique).
+> Avec PM2 actif, `Lancer.bat` ouvre simplement l'application déjà lancée.
 
 ---
 
@@ -72,9 +102,34 @@ Le module **Rapports** produit le rapport journalier d'avancement des travaux, a
 
 > Heures du jour = effectif du matin × heures du matin + effectif de l'après-midi × heures de l'après-midi, par projet (réglable dans Paramètres).
 
-## Utilisateurs et listes d'équipements
+## Avancement de fabrication (bouton **Avancement** en haut)
 
-Au démarrage, choisissez votre nom (**KHALID**, **NAJIB**…). Chaque utilisateur a **sa propre liste d'équipements**, son propre format de texte et **son propre historique de projets**. Pour changer : cliquez sur votre nom en haut à droite.
+Vue d'ensemble des fichiers de suivi hebdomadaires **« Suivi d'avancement …W48.xlsm »** (PAP, PAT, SMP…). Bouton **Importer les fichiers de suivi** (comptes avec droit de modification) : sélectionnez les fichiers de la semaine ; la feuille **SUPERVISOR** de chacun est analysée.
+
+- Poids total, livré (t et %), reste à livrer, évolution par rapport à la semaine précédente importée ;
+- statut des réservoirs (terminé, en livraison, en fabrication, non démarré) et une carte par projet ;
+- avancement par étape (débitage, chanfreinage, roulage, assemblage, soudage, CND, peinture, livré), pondéré par le poids ;
+- points d'attention : non démarrés (et sans date prévue), en fabrication sans livraison, **contrôle des fichiers** (cellules `#REF!` du fichier source signalées, ignorées, statut recalculé) ;
+- détail par réservoir avec recherche et filtre de statut. Chaque semaine importée est conservée (sélecteur de semaine).
+
+## Comptes, rôles et droits
+
+L'application demande un **identifiant et un mot de passe**. Au **premier démarrage**, ouvrez `http://localhost:5173` **sur le PC serveur** : la page « Créer le compte administrateur » s'affiche (elle n'est pas accessible depuis un autre appareil).
+
+| Rôle | Accès |
+|---|---|
+| **Administrateur** | Tout, plus la page **Administration** (comptes, rôles, droits, mots de passe) et la sauvegarde / restauration |
+| **Manager** | Rapports de tous les espaces et page **Avancement** (ouverte par défaut) |
+| **Utilisateur** | Consultation des rapports et de l'avancement, export Excel |
+
+- Un nouveau compte est en **lecture seule**. L'administrateur active **Modification** pour qu'il puisse ajouter / modifier (rapports, photos, imports). Le serveur vérifie ces droits à chaque requête.
+- Chacun peut **changer son mot de passe** (menu en haut à droite). L'administrateur peut réinitialiser celui d'un autre compte.
+- Mot de passe administrateur oublié : sur le PC serveur, `npm run reset-password -- <identifiant> <nouveau-mot-de-passe>` (sans argument : liste des comptes).
+- Les mots de passe sont stockés chiffrés (scrypt) dans `data/annotator.db` ; la session dure 30 jours sur l'appareil, 8 essais ratés bloquent 5 minutes.
+
+## Espaces de données et listes d'équipements
+
+Chaque **espace** (**KHALID**, **NAJIB**…) a **sa propre liste d'équipements**, son propre format de texte, ses projets photo et ses rapports. L'administrateur choisit l'espace ouvert à la connexion de chaque compte ; on peut en changer depuis le menu en haut à droite.
 
 | Utilisateur | Liste | Exemple de texte sur la photo |
 |---|---|---|
@@ -171,7 +226,11 @@ Chaque projet (photos comprises) est enregistré automatiquement. Bouton *Histor
 
 ## Où sont mes données ? Sauvegarde
 
-Toutes les données (utilisateurs, projets photo, rapports, photos originales, listes, paramètres) sont enregistrées **uniquement dans le navigateur de cet ordinateur**, à l'adresse `http://localhost:5173`. Rien n'est envoyé sur Internet.
+Toutes les données (utilisateurs, projets photo, rapports, photos originales, listes, paramètres) sont enregistrées dans une **base SQLite sur ce PC** : le fichier **`data/annotator.db`** du dossier du projet (géré par le serveur `server/`, lancé par PM2 ou `Lancer.bat`). Elles ne dépendent pas du navigateur et sont **les mêmes sur tous les appareils du réseau**. Rien n'est envoyé sur Internet.
+
+- Premier lancement avec la base : une fenêtre propose de **transférer les données déjà présentes dans le navigateur** (une seule fois, sur le PC où elles se trouvent : `http://localhost:5173`).
+- Sauvegarder la base : *Sauvegarde / restauration* (fichier `.zip`), ou copier le dossier `data/` **application arrêtée** (`pm2 stop annotator`).
+- Sans le serveur (`npm run dev`), l'application utilise le stockage du navigateur (mode développement).
 
 - **Bouton Enregistrer** (ou `Ctrl+S`) : enregistre immédiatement ; l'enregistrement automatique reste actif.
 - **Sauvegarde** : menu utilisateur (en haut à droite) → *Sauvegarde / restauration* → **Sauvegarder toutes les données** : un fichier `.zip` à copier sur une clé USB, un disque ou OneDrive.
@@ -187,25 +246,16 @@ Toutes les données (utilisateurs, projets photo, rapports, photos originales, l
 - PNG = sans perte ; JPG 92 % = excellent compromis. Option de redimensionnement (1920 px, 1280 px…) pour alléger les rapports.
 - Formats acceptés : JPG, PNG, WebP, GIF, BMP, AVIF. Les fichiers HEIC (iPhone) doivent être convertis en JPG (réglage iPhone : *Appareil photo → Formats → Le plus compatible*).
 
-## Architecture technique
+## Architecture technique — modifier le code
+
+**Plan complet des dossiers et « où modifier quoi » : [docs/STRUCTURE.md](docs/STRUCTURE.md).** Ouvrez le projet dans VS Code avec `Controle Production.code-workspace`.
 
 | Élément | Technologie |
 |---|---|
-| Interface | React 19 + TypeScript, Vite, Tailwind CSS v4 |
-| Annotation | HTML5 Canvas (`src/lib/render.ts`) |
-| Export ZIP | JSZip (`src/lib/exporter.ts`) |
-| Persistance | IndexedDB (`src/lib/db.ts`) : projets, images (original, aperçu, miniature), réglages |
+| Interface | React 19 + TypeScript 7, Vite, Tailwind CSS v4 — `src/` (`shared/` + un dossier par fonctionnalité dans `features/`) |
+| Serveur | Node.js (sans dépendance) — `server/` : HTTP, comptes, droits, API |
+| Données | SQLite intégré à Node (`node:sqlite`) — `data/annotator.db` |
+| Excel | ExcelJS (export), JSZip (lecture des .xlsx / .xlsm) |
+| Photos | HTML5 Canvas (`src/features/photos/render.ts`) |
 
-```
-src/
-  App.tsx                 mise en page, raccourcis, glisser-déposer, export
-  hooks/useProject.ts     état du projet + sauvegarde automatique
-  hooks/useTaskLibrary.ts bibliothèque de tâches
-  lib/render.ts           dessin du cartouche (commun aperçu / export)
-  lib/images.ts           import, miniatures, cache d'aperçu
-  lib/exporter.ts         rendu pleine résolution, ZIP, téléchargements
-  lib/db.ts               IndexedDB
-  components/             panneaux et fenêtres de l'interface
-```
-
-Scripts : `npm run dev` (développement), `npm run build` (vérification TypeScript + build), `npm run preview` (tester le build).
+Scripts : `npm run dev` (développement sur http://localhost:5174, données du serveur 5173), `npm run typecheck`, `npm run build`, `npm run pm2:restart` (mettre en production).

@@ -1,0 +1,11 @@
+{
+  // VS Code proposes these extensions when the folder is opened ("Install all").
+  "recommendations": [
+    "TypeScriptTeam.native-preview", // TypeScript 7 (the version used by the project): errors and autocompletion
+    "bradlc.vscode-tailwindcss", // autocompletion and preview of the Tailwind classes (className="…")
+    "esbenp.prettier-vscode", // formatting (Shift+Alt+F), settings in .prettierrc
+    "usernamehw.errorlens", // shows errors directly on the line
+    "qwtel.sqlite-viewer", // opens data/annotator.db to look at the tables (read only)
+    "MS-CEINTL.vscode-language-pack-fr" // VS Code in French
+  ]
+}

@@ -1,14 +1,21 @@
 {
-  "name": "industrial-photo-annotator",
+  "name": "controle-production",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.10.0",
   "type": "module",
-  "description": "Annotation de photos industrielles par lot pour rapports journaliers (100% local, dans le navigateur).",
+  "description": "Controle Production : rapports journaliers, avancement de fabrication et annotation de photos de chantier (serveur local, réseau Wi-Fi).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-reporter=spec tests/*.test.ts",
+    "pm2:start": "npm run build && pm2 start ecosystem.config.cjs && pm2 save",
+    "pm2:restart": "npm run build && pm2 restart annotator && pm2 save",
+    "pm2:stop": "pm2 stop annotator && pm2 save",
+    "pm2:logs": "pm2 logs annotator",
+    "start": "npm run build && node server/index.mjs",
+    "reset-password": "node scripts/reset-password.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

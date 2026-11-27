@@ -1,15 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --color-navy-950: #090e18;
-  --color-navy-900: #0f1626;
-  --color-navy-850: #131b2d;
-  --color-navy-800: #172137;
-  --color-navy-700: #1f2c47;
-  --color-navy-600: #2c3c5e;
-  --color-accent: #f28c28;
-  --color-accent-hover: #ff9e42;
-  --color-steel: #8b9bb4;
+  /* Inspired by the logo: deep navy (lower half) and red-orange (upper half), white mark. */
+  --color-navy-950: #090d22;
+  --color-navy-900: #0f1538;
+  --color-navy-850: #131a43;
+  --color-navy-800: #18204e;
+  --color-navy-700: #222c62;
+  --color-navy-600: #333f80;
+  --color-brand: #1e2a5e;
+  --color-brand-light: #6d7fe3;
+  --color-accent: #e5532f;
+  --color-accent-hover: #f26b45;
+  --color-steel: #9aa5cf;
   --font-sans: "Segoe UI", "Inter", system-ui, -apple-system, Roboto, Arial, sans-serif;
 }
 
@@ -22,20 +25,28 @@ body,
 body {
   background-color: var(--color-navy-950);
   background-image:
-    linear-gradient(rgba(139, 155, 180, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(139, 155, 180, 0.035) 1px, transparent 1px);
-  background-size: 32px 32px;
+    radial-gradient(1100px 420px at 0% -10%, rgba(229, 83, 47, 0.13), transparent 70%),
+    radial-gradient(900px 500px at 100% 0%, rgba(30, 42, 94, 0.55), transparent 70%),
+    linear-gradient(rgba(154, 165, 207, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(154, 165, 207, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+  background-attachment: fixed;
   color: #e2e8f0;
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: rgba(242, 140, 40, 0.35);
+  background: rgba(229, 83, 47, 0.35);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2c3c5e transparent;
+  scrollbar-color: #333f80 transparent;
+}
+
+/* Read-only accounts: the editing areas are shown but cannot be changed. */
+fieldset.read-only :is(input, textarea, select) {
+  cursor: default;
 }
 
 input[type="color"] {

@@ -1,37 +1,77 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useProject } from './hooks/useProject';
-import { EquipmentContext, useUsers } from './hooks/useUsers';
-import { DataModal, UserChooser, UserMenu } from './components/UsersUI';
-import { ReportsApp } from './report/ReportsApp';
-import { BackupModal } from './components/BackupModal';
-import { useTaskLibrary } from './hooks/useTaskLibrary';
-import { ProjectPanel } from './components/ProjectPanel';
-import { StylePanel } from './components/StylePanel';
-import { ExportPanel, type ExportMode, type ExportScope } from './components/ExportPanel';
-import { Gallery } from './components/Gallery';
-import { PreviewPane } from './components/PreviewPane';
-import { BulkPanel, DetailsPanel, type Clipboard } from './components/DetailsPanel';
-import { HistoryModal, ShortcutsModal, TaskLibraryModal } from './components/Modals';
-import { Button, Icon, Panel, toast, Toaster } from './components/ui';
-import { exportAsFiles, exportAsZip } from './lib/exporter';
-import { isEditableTarget } from './lib/utils';
+import { useProject } from './features/photos/useProject';
+import { EquipmentContext, useUsers } from './features/spaces/useUsers';
+import { DataModal, UserChooser, UserMenu } from './features/spaces/UsersUI';
+import { ReportsApp } from './features/reports/ReportsApp';
+import { BackupModal } from './features/account/BackupModal';
+import { StorageBadge, StorageTransfer } from './shared/StorageTransfer';
+import { useTaskLibrary } from './features/photos/useTaskLibrary';
+import { ProjectPanel } from './features/photos/ProjectPanel';
+import { StylePanel } from './features/photos/StylePanel';
+import { ExportPanel, type ExportMode, type ExportScope } from './features/photos/ExportPanel';
+import { Gallery } from './features/photos/Gallery';
+import { PreviewPane } from './features/photos/PreviewPane';
+import { BulkPanel, DetailsPanel, type Clipboard } from './features/photos/DetailsPanel';
+import { HistoryModal, ShortcutsModal, TaskLibraryModal } from './features/photos/Modals';
+import { Button, Icon, Panel, toast, Toaster } from './shared/ui';
+import { exportAsFiles, exportAsZip } from './features/photos/exporter';
+import { isEditableTarget } from './shared/utils';
+import { useAuth } from './features/account/auth';
+import { AdminPage, PasswordModal } from './features/account/AdminPage';
+import { ProgressPage } from './features/progress/ProgressPage';
+import { BrandBand, BrandMark } from './shared/Brand';
+import { TanksPage } from './features/tanks/TanksPage';
+import { PerformancePage } from './features/performance/PerformancePage';
+import { useNavigation, type NavTarget } from './shared/nav';
+import { useLiveState } from './shared/live';
 
 type LeftTab = 'project' | 'style' | 'export';
+type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'admin';
 
 export default function App() {
+  const auth = useAuth();
   const users = useUsers();
   const store = useProject(users.currentId);
   const library = useTaskLibrary();
   const { project } = store;
   const [tab, setTab] = useState<LeftTab>('project');
-  // V1 = photo annotation, V2 = daily reports
-  const [mode, setModeState] = useState<'photos' | 'rapports'>(() => (localStorage.getItem('ipa-mode') === 'rapports' ? 'rapports' : 'photos'));
-  const setMode = (m: 'photos' | 'rapports') => {
+  // Modules: daily reports, progress overview, administration (admin) in the header;
+  // photo annotation (editors, used less often) behind an icon on the side of the screen.
+  const modes: [Mode, string, string][] = [
+    ['rapports', 'list', 'Rapports'],
+    ['reservoirs', 'layers', 'Réservoirs'],
+    ['avancement', 'chart', 'Avancement'],
+    ['pilotage', 'gauge', 'Pilotage'],
+    ...(auth.isAdmin && auth.user ? ([['admin', 'shield', 'Administration']] as [Mode, string, string][]) : []),
+  ];
+  const [modeState, setModeState] = useState<Mode>(() => {
+    const saved = localStorage.getItem('ipa-mode') as Mode | null;
+    return saved && saved !== 'photos' ? saved : auth.isManager && !auth.isAdmin ? 'avancement' : 'rapports';
+  });
+  const mode: Mode = (modeState === 'photos' && auth.canEdit) || modes.some(([m]) => m === modeState) ? modeState : 'rapports';
+  const [lastMain, setLastMain] = useState<Mode>(() => (modeState === 'photos' ? 'rapports' : modeState));
+  const setMode = (m: Mode) => {
+    if (m !== 'photos') setLastMain(m);
     setModeState(m);
-    localStorage.setItem('ipa-mode', m);
+    // the photo page is not reopened at start: it is a side tool
+    localStorage.setItem('ipa-mode', m === 'photos' ? lastMain : m);
   };
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const live = useLiveState();
+  const setModeRef = useRef(setMode);
+  setModeRef.current = setMode;
+
+  // Links between pages (tank sheet ↔ report ↔ Avancement): switch the module, and the space for a report of another space.
+  const usersRef = useRef(users);
+  usersRef.current = users;
+  useNavigation(
+    useCallback((t: NavTarget) => {
+      setModeRef.current(t.mode);
+      const u = usersRef.current;
+      if (t.mode === 'rapports' && t.space && t.space !== u.currentId && u.users.some((x) => x.id === t.space)) void u.selectUser(t.space);
+    }, []),
+  );
 
   // ------------------------------------------------------------ Save button (+ Ctrl+S)
   const [reportsSave, setReportsSaveState] = useState<{ flush: () => Promise<void>; saving: boolean } | null>(null);
@@ -66,7 +106,7 @@ export default function App() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [saveAll]);
-  const [modal, setModal] = useState<'history' | 'library' | 'shortcuts' | 'data' | 'backup' | null>(null);
+  const [modal, setModal] = useState<'history' | 'library' | 'shortcuts' | 'data' | 'backup' | 'password' | null>(null);
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [clipboard, setClipboard] = useState<Clipboard>(null);
@@ -227,7 +267,14 @@ export default function App() {
     };
   }, [store]);
 
-  if (users.ready && !users.current) return <UserChooser users={users} />;
+  if (users.ready && !users.current)
+    return (
+      <>
+        <UserChooser users={users} />
+        {auth.isAdmin && <StorageTransfer />}
+        <Toaster />
+      </>
+    );
   if (!project || !users.current) {
     return <div className="flex h-screen items-center justify-center text-sm text-slate-400">Chargement…</div>;
   }
@@ -244,248 +291,304 @@ export default function App() {
 
   return (
     <EquipmentContext.Provider value={users.options}>
-    <div className="flex min-h-screen flex-col">
-      {/* ================================================================ Header */}
-      <header className="sticky top-0 z-30 border-b border-navy-700 bg-navy-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1800px] items-center gap-3 px-3 py-2.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-navy-600 bg-navy-800">
-              <Icon name="image" className="h-5 w-5 text-accent" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <h1 className="truncate text-sm font-bold uppercase tracking-[0.14em] text-white">Industrial Photo Annotator</h1>
-              <p className="truncate text-[11px] text-slate-400">
-                {project.name || 'Nouveau projet'} ·{' '}
-                <span className={store.saveState === 'saved' ? 'text-emerald-400/80' : 'text-amber-300/80'}>
-                  {store.saveState === 'saved' ? 'Enregistré localement' : 'Enregistrement…'}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 rounded-md border border-navy-600 bg-navy-900 p-0.5" role="tablist" aria-label="Module">
-            {(
-              [
-                ['photos', 'image', 'Photos'],
-                ['rapports', 'list', 'Rapports'],
-              ] as const
-            ).map(([m, ic, label]) => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => setMode(m)}
-                className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-accent text-navy-950' : 'text-slate-300 hover:text-white'}`}
-              >
-                <Icon name={ic} className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            ))}
-          </div>
-
-          <nav className={`mx-auto hidden items-center gap-1 ${mode === 'photos' ? '2xl:flex' : ''}`} aria-label="Étapes">
-            {steps.map((s, i) => (
-              <div key={s.n} className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (s.tab) setTab(s.tab);
-                    document.getElementById(s.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-slate-300 hover:bg-navy-800"
-                >
-                  <span
-                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
-                      s.done ? 'bg-emerald-500/20 text-emerald-300' : 'bg-navy-700 text-slate-300'
-                    }`}
-                  >
-                    {s.done ? <Icon name="check" className="h-3 w-3" /> : s.n}
-                  </span>
-                  {s.label}
-                </button>
-                {i < steps.length - 1 && <span className="h-px w-4 bg-navy-600" />}
+      <div className="flex min-h-screen flex-col">
+        {/* ================================================================ Header */}
+        <header className="sticky top-0 z-30 border-b border-navy-700 bg-navy-950/85 backdrop-blur">
+          <BrandBand />
+          <div className="mx-auto flex max-w-[1800px] items-center gap-3 px-3 py-2.5 sm:px-5">
+            <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+              <BrandMark className="h-9 w-9 shrink-0 rounded-md shadow-md shadow-black/30" />
+              <div className="hidden min-w-0 leading-tight 2xl:block">
+                <h1 className="truncate text-sm font-bold uppercase tracking-[0.14em] text-white">Controle Production</h1>
+                <p className="truncate text-[11px] text-slate-400">
+                  {mode === 'photos' ? (
+                    <>
+                      {project.name || 'Nouveau projet'} ·{' '}
+                      <span className={store.saveState === 'saved' ? 'text-emerald-400/80' : 'text-amber-300/80'}>{store.saveState === 'saved' ? 'Enregistré' : 'Enregistrement…'}</span>
+                    </>
+                  ) : (
+                    <>
+                      Espace {users.current.name}
+                      {!auth.canEdit && <span className="text-sky-300/80"> · lecture seule</span>}
+                    </>
+                  )}
+                </p>
               </div>
-            ))}
-          </nav>
+            </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            <Button variant="ghost" icon="plus" onClick={() => void createNew()} title="Nouveau projet" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
-              <span className="hidden md:inline">Nouveau</span>
-            </Button>
-            <Button variant="ghost" icon="history" onClick={() => setModal('history')} title="Historique des projets" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
-              <span className="hidden md:inline">Historique</span>
-            </Button>
-            <Button variant="ghost" icon="list" onClick={() => setModal('library')} title="Bibliothèque de tâches" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
-              <span className="hidden lg:inline">Tâches</span>
-            </Button>
-            <Button variant="ghost" icon="folder" onClick={() => setModal('data')} title="Données : importer la liste des équipements" className="max-sm:px-2">
-              <span className="hidden lg:inline">Données</span>
-            </Button>
-            <Button variant="ghost" icon="keyboard" onClick={() => setModal('shortcuts')} title="Raccourcis clavier (?)" className={`max-sm:hidden ${mode !== 'photos' ? '!hidden' : ''}`} />
-            <Button variant="primary" icon="zip" disabled={!photos.length || !!progress} onClick={() => void runExport('all', 'zip')} className={`ml-1 ${mode !== 'photos' ? '!hidden' : ''}`}>
-              <span className="hidden sm:inline">Exporter tout</span>
-              <span className="sm:hidden">ZIP</span>
-            </Button>
-            <Button
-              variant={saved ? 'ghost' : 'secondary'}
-              icon={saved ? 'check' : 'save'}
-              onClick={() => void saveAll()}
-              title="Enregistrer maintenant (Ctrl+S) — l’enregistrement automatique reste actif"
-              className={`ml-1 max-sm:px-2 ${saved ? 'text-emerald-300' : ''}`}
-            >
-              <span className="hidden md:inline">{busySaving ? 'Enregistrement…' : saved ? 'Enregistré' : 'Enregistrer'}</span>
-            </Button>
-            <div className="ml-1.5"><UserMenu users={users} onOpenData={() => setModal('data')} onOpenBackup={() => setModal('backup')} /></div>
-          </div>
-        </div>
-      </header>
-
-      {/* ================================================================ Main */}
-      {mode === 'rapports' ? (
-        <div className="flex-1">
-          <ReportsApp key={users.current.id} users={users} style={project.style} onRegisterSave={setReportsSave} />
-        </div>
-      ) : (
-      <main className="mx-auto grid w-full max-w-[1800px] flex-1 gap-4 p-3 sm:p-5 lg:grid-cols-[300px_minmax(0,1fr)_340px] xl:grid-cols-[330px_minmax(0,1fr)_380px]">
-        {/* ---------- Left: project / style / export */}
-        <aside id="step-project" className="scroll-mt-20 space-y-4">
-          <div className="overflow-hidden rounded-lg border border-navy-700 bg-navy-900/80 lg:sticky lg:top-[72px]">
-            <div className="grid grid-cols-3 border-b border-navy-700">
-              {(
-                [
-                  ['project', '1 · Projet'],
-                  ['style', 'Style'],
-                  ['export', '5 · Export'],
-                ] as const
-              ).map(([k, label]) => (
+            <div className="flex shrink-0 rounded-md border border-navy-600 bg-navy-900 p-0.5" role="tablist" aria-label="Module">
+              {modes.map(([m, ic, label]) => (
                 <button
-                  key={k}
+                  key={m}
                   type="button"
-                  onClick={() => setTab(k)}
-                  className={`border-b-2 px-2 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
-                    tab === k ? 'border-accent text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
+                  role="tab"
+                  aria-selected={mode === m}
+                  onClick={() => setMode(m)}
+                  title={label}
+                  className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-accent text-white' : 'text-slate-300 hover:text-white'}`}
                 >
-                  {label}
+                  <Icon name={ic} className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">{label}</span>
                 </button>
               ))}
             </div>
-            <div className="p-4 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto">
-              {tab === 'project' && <ProjectPanel store={store} />}
-              {tab === 'style' && <StylePanel store={store} />}
-              {tab === 'export' && <ExportPanel store={store} busy={!!progress} onExport={(s, m) => void runExport(s, m)} />}
+
+            <nav className={`mx-auto hidden items-center gap-1 ${mode === 'photos' ? '2xl:flex' : ''}`} aria-label="Étapes">
+              {steps.map((s, i) => (
+                <div key={s.n} className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (s.tab) setTab(s.tab);
+                      document.getElementById(s.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="flex items-center gap-1.5 rounded px-2 py-1 text-xs text-slate-300 hover:bg-navy-800"
+                  >
+                    <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${s.done ? 'bg-emerald-500/20 text-emerald-300' : 'bg-navy-700 text-slate-300'}`}>
+                      {s.done ? <Icon name="check" className="h-3 w-3" /> : s.n}
+                    </span>
+                    {s.label}
+                  </button>
+                  {i < steps.length - 1 && <span className="h-px w-4 bg-navy-600" />}
+                </div>
+              ))}
+            </nav>
+
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <Button variant="ghost" icon="plus" onClick={() => void createNew()} title="Nouveau projet" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
+                <span className="hidden 2xl:inline">Nouveau</span>
+              </Button>
+              <Button variant="ghost" icon="history" onClick={() => setModal('history')} title="Historique des projets" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
+                <span className="hidden 2xl:inline">Historique</span>
+              </Button>
+              <Button variant="ghost" icon="list" onClick={() => setModal('library')} title="Bibliothèque de tâches" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
+                <span className="hidden 2xl:inline">Tâches</span>
+              </Button>
+              <Button
+                variant="ghost"
+                icon="folder"
+                onClick={() => setModal('data')}
+                title="Données : importer la liste des équipements"
+                className={`max-sm:px-2 ${auth.canEdit && (mode === 'photos' || mode === 'rapports') ? '' : '!hidden'}`}
+              >
+                <span className="hidden 2xl:inline">Données</span>
+              </Button>
+              <Button variant="ghost" icon="keyboard" onClick={() => setModal('shortcuts')} title="Raccourcis clavier (?)" className={`max-sm:hidden ${mode !== 'photos' ? '!hidden' : ''}`} />
+              <Button variant="primary" icon="zip" disabled={!photos.length || !!progress} onClick={() => void runExport('all', 'zip')} className={`ml-1 ${mode !== 'photos' ? '!hidden' : ''}`}>
+                <span className="hidden xl:inline">Exporter tout</span>
+                <span className="xl:hidden">ZIP</span>
+              </Button>
+              <Button
+                variant={saved ? 'ghost' : 'secondary'}
+                icon={saved ? 'check' : 'save'}
+                onClick={() => void saveAll()}
+                title="Enregistrer maintenant (Ctrl+S) — l’enregistrement automatique reste actif"
+                className={`ml-1 max-sm:px-2 ${saved ? 'text-emerald-300' : ''} ${auth.canEdit && (mode === 'photos' || mode === 'rapports') ? '' : '!hidden'}`}
+              >
+                <span className="hidden lg:inline">{busySaving ? 'Enregistrement…' : saved ? 'Enregistré' : 'Enregistrer'}</span>
+              </Button>
+              <div className="ml-1.5">
+                <UserMenu users={users} onOpenData={() => setModal('data')} onOpenBackup={() => setModal('backup')} onOpenPassword={() => setModal('password')} onOpenAdmin={() => setMode('admin')} />
+              </div>
             </div>
           </div>
-        </aside>
+        </header>
 
-        {/* ---------- Center: gallery + preview */}
-        <section className="min-w-0 space-y-4">
-          <Panel id="step-photos" step={2} title={`Photos (${photos.length})`} className="scroll-mt-20">
-            <Gallery store={store} />
-            {store.importing && (
-              <div className="mt-3">
-                <div className="mb-1 flex justify-between text-xs text-slate-400">
-                  <span>Import et optimisation des photos…</span>
-                  <span>
-                    {store.importing.done} / {store.importing.total}
-                  </span>
+        {/* ================================================================ Main */}
+        {mode === 'rapports' ? (
+          <div className="flex-1">
+            <ReportsApp key={users.current.id} users={users} style={project.style} onRegisterSave={setReportsSave} />
+          </div>
+        ) : mode === 'reservoirs' ? (
+          <div className="flex-1">
+            <TanksPage />
+          </div>
+        ) : mode === 'pilotage' ? (
+          <div className="flex-1">
+            <PerformancePage />
+          </div>
+        ) : mode === 'avancement' ? (
+          <div className="flex-1">
+            <ProgressPage />
+          </div>
+        ) : mode === 'admin' ? (
+          <div className="flex-1">
+            <AdminPage users={users} />
+          </div>
+        ) : (
+          <main className="mx-auto grid w-full max-w-[1800px] flex-1 gap-4 p-3 pl-12 sm:p-5 sm:pl-14 lg:grid-cols-[300px_minmax(0,1fr)_340px] xl:grid-cols-[330px_minmax(0,1fr)_380px]">
+            {/* ---------- Left: project / style / export */}
+            <aside id="step-project" className="scroll-mt-20 space-y-4">
+              <div className="overflow-hidden rounded-lg border border-navy-700 bg-navy-900/80 lg:sticky lg:top-[72px]">
+                <div className="grid grid-cols-3 border-b border-navy-700">
+                  {(
+                    [
+                      ['project', '1 · Projet'],
+                      ['style', 'Style'],
+                      ['export', '5 · Export'],
+                    ] as const
+                  ).map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setTab(k)}
+                      className={`border-b-2 px-2 py-2.5 text-xs font-bold uppercase tracking-wider transition-colors ${
+                        tab === k ? 'border-accent text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-navy-700">
-                  <div className="h-full bg-accent transition-all" style={{ width: `${(store.importing.done / store.importing.total) * 100}%` }} />
+                <div className="p-4 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto">
+                  {tab === 'project' && <ProjectPanel store={store} />}
+                  {tab === 'style' && <StylePanel store={store} />}
+                  {tab === 'export' && <ExportPanel store={store} busy={!!progress} onExport={(s, m) => void runExport(s, m)} />}
                 </div>
               </div>
-            )}
-          </Panel>
-          <Panel id="step-preview" step={4} title="Aperçu en direct" className="scroll-mt-20">
-            <PreviewPane store={store} onPrev={() => go(-1)} onNext={() => go(1)} />
-          </Panel>
-        </section>
+            </aside>
 
-        {/* ---------- Right: details + bulk */}
-        <aside className="min-w-0 space-y-4">
-          <Panel
-            id="step-details"
-            step={3}
-            title="Détails de la photo"
-            className="scroll-mt-20"
-            right={current && <span className="rounded bg-navy-700 px-2 py-0.5 text-[11px] font-semibold text-slate-200">{idx + 1} / {photos.length}</span>}
+            {/* ---------- Center: gallery + preview */}
+            <section className="min-w-0 space-y-4">
+              <Panel id="step-photos" step={2} title={`Photos (${photos.length})`} className="scroll-mt-20">
+                <Gallery store={store} />
+                {store.importing && (
+                  <div className="mt-3">
+                    <div className="mb-1 flex justify-between text-xs text-slate-400">
+                      <span>Import et optimisation des photos…</span>
+                      <span>
+                        {store.importing.done} / {store.importing.total}
+                      </span>
+                    </div>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-navy-700">
+                      <div className="h-full bg-accent transition-all" style={{ width: `${(store.importing.done / store.importing.total) * 100}%` }} />
+                    </div>
+                  </div>
+                )}
+              </Panel>
+              <Panel id="step-preview" step={4} title="Aperçu en direct" className="scroll-mt-20">
+                <PreviewPane store={store} onPrev={() => go(-1)} onNext={() => go(1)} />
+              </Panel>
+            </section>
+
+            {/* ---------- Right: details + bulk */}
+            <aside className="min-w-0 space-y-4">
+              <Panel
+                id="step-details"
+                step={3}
+                title="Détails de la photo"
+                className="scroll-mt-20"
+                right={
+                  current && (
+                    <span className="rounded bg-navy-700 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                      {idx + 1} / {photos.length}
+                    </span>
+                  )
+                }
+              >
+                <DetailsPanel
+                  store={store}
+                  library={library}
+                  repereRef={repereRef}
+                  clipboard={clipboard}
+                  onCopy={copyCurrent}
+                  onPaste={pasteToCurrent}
+                  onCopyPrevious={copyFromPrevious}
+                  onOpenLibrary={() => setModal('library')}
+                  onNext={() => go(1, true)}
+                />
+              </Panel>
+              <Panel title={`Saisie groupée${store.selected.size ? ` (${store.selected.size})` : ''}`}>
+                <BulkPanel store={store} />
+              </Panel>
+            </aside>
+          </main>
+        )}
+
+        <footer className="border-t border-navy-800 px-5 py-3 text-center text-[11px] text-slate-500">
+          <StorageBadge />
+          {auth.user && (
+            <span
+              className={`ml-1 inline-flex items-center gap-1 ${live ? 'text-emerald-400/80' : 'text-slate-500'}`}
+              title={live ? 'Les modifications des autres personnes s’affichent sans recharger la page' : 'Connexion en direct interrompue : reconnexion automatique…'}
+            >
+              · <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-emerald-400' : 'bg-slate-500'}`} /> {live ? 'en direct' : 'hors direct'}
+            </span>
+          )}{' '}
+          · 100 % local — les données ne quittent jamais votre réseau{auth.user ? ` · connecté : ${auth.user.name}` : ''}
+        </footer>
+
+        {/* ================================================================ Photo tool: icon on the side */}
+        {auth.canEdit && (
+          <button
+            type="button"
+            onClick={() => setMode(mode === 'photos' ? lastMain : 'photos')}
+            title={mode === 'photos' ? 'Fermer les photos annotées' : 'Photos annotées (repère, tâche, export)'}
+            aria-label={mode === 'photos' ? 'Fermer les photos annotées' : 'Ouvrir les photos annotées'}
+            aria-pressed={mode === 'photos'}
+            className={`group fixed left-0 top-1/2 z-40 flex -translate-y-1/2 items-center gap-2 rounded-r-lg border border-l-0 py-3 pl-2 pr-2.5 shadow-lg shadow-black/40 transition-all ${
+              mode === 'photos' ? 'border-accent bg-accent text-white' : 'border-navy-600 bg-navy-900/95 text-slate-300 hover:border-accent hover:pr-3 hover:text-white'
+            }`}
           >
-            <DetailsPanel
-              store={store}
-              library={library}
-              repereRef={repereRef}
-              clipboard={clipboard}
-              onCopy={copyCurrent}
-              onPaste={pasteToCurrent}
-              onCopyPrevious={copyFromPrevious}
-              onOpenLibrary={() => setModal('library')}
-              onNext={() => go(1, true)}
-            />
-          </Panel>
-          <Panel title={`Saisie groupée${store.selected.size ? ` (${store.selected.size})` : ''}`}>
-            <BulkPanel store={store} />
-          </Panel>
-        </aside>
-      </main>
-      )}
+            <Icon name={mode === 'photos' ? 'x' : 'image'} className="h-5 w-5" />
+            <span className="hidden text-xs font-bold uppercase tracking-wider group-hover:inline">{mode === 'photos' ? 'Fermer' : 'Photos'}</span>
+          </button>
+        )}
 
-      <footer className="border-t border-navy-800 px-5 py-3 text-center text-[11px] text-slate-500">
-        100 % local — vos photos ne quittent jamais cet ordinateur. Appuyez sur <span className="font-mono text-slate-400">?</span> pour les raccourcis clavier.
-      </footer>
-
-      {/* ================================================================ Overlays */}
-      {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-navy-950/85 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-accent px-16 py-12 text-center">
-            <Icon name="upload" className="h-10 w-10 text-accent" />
-            <p className="text-lg font-semibold text-white">Déposez vos photos pour les ajouter au projet</p>
-          </div>
-        </div>
-      )}
-      {progress && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm">
-          <div className="w-[min(90vw,380px)] rounded-xl border border-navy-600 bg-navy-900 p-6 text-center shadow-2xl">
-            <p className="text-sm font-semibold uppercase tracking-wider text-slate-200">Génération des photos annotées</p>
-            <p className="mt-1 text-xs text-slate-400">Pleine résolution — traitement local</p>
-            <div className="mt-4 h-2 overflow-hidden rounded-full bg-navy-700">
-              <div className="h-full bg-accent transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+        {/* ================================================================ Overlays */}
+        {dragging && (
+          <div className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-navy-950/85 backdrop-blur-sm">
+            <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-accent px-16 py-12 text-center">
+              <Icon name="upload" className="h-10 w-10 text-accent" />
+              <p className="text-lg font-semibold text-white">Déposez vos photos pour les ajouter au projet</p>
             </div>
-            <p className="mt-2 text-sm text-slate-300">
-              {progress.done} / {progress.total}
-            </p>
           </div>
-        </div>
-      )}
+        )}
+        {progress && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm">
+            <div className="w-[min(90vw,380px)] rounded-xl border border-navy-600 bg-navy-900 p-6 text-center shadow-2xl">
+              <p className="text-sm font-semibold uppercase tracking-wider text-slate-200">Génération des photos annotées</p>
+              <p className="mt-1 text-xs text-slate-400">Pleine résolution — traitement local</p>
+              <div className="mt-4 h-2 overflow-hidden rounded-full bg-navy-700">
+                <div className="h-full bg-accent transition-all" style={{ width: `${(progress.done / progress.total) * 100}%` }} />
+              </div>
+              <p className="mt-2 text-sm text-slate-300">
+                {progress.done} / {progress.total}
+              </p>
+            </div>
+          </div>
+        )}
 
-      <HistoryModal
-        open={modal === 'history'}
-        onClose={() => setModal(null)}
-        currentId={project.id}
-        ownerId={users.current.id}
-        ownerName={users.current.name}
-        onOpen={async (id) => {
-          setModal(null);
-          if (await store.loadProject(id)) toast('Projet ouvert.', 'success');
-        }}
-        onNew={async () => {
-          setModal(null);
-          await createNew();
-        }}
-      />
-      <TaskLibraryModal open={modal === 'library'} onClose={() => setModal(null)} library={library} />
-      <ShortcutsModal open={modal === 'shortcuts'} onClose={() => setModal(null)} />
-      <DataModal open={modal === 'data'} onClose={() => setModal(null)} users={users} />
-      <BackupModal
-        open={modal === 'backup'}
-        onClose={() => setModal(null)}
-        beforeAction={async () => {
-          await store.saveNow();
-          await reportsSave?.flush();
-        }}
-      />
-      <Toaster />
-    </div>
+        <HistoryModal
+          open={modal === 'history'}
+          onClose={() => setModal(null)}
+          currentId={project.id}
+          ownerId={users.current.id}
+          ownerName={users.current.name}
+          onOpen={async (id) => {
+            setModal(null);
+            if (await store.loadProject(id)) toast('Projet ouvert.', 'success');
+          }}
+          onNew={async () => {
+            setModal(null);
+            await createNew();
+          }}
+        />
+        <TaskLibraryModal open={modal === 'library'} onClose={() => setModal(null)} library={library} />
+        <ShortcutsModal open={modal === 'shortcuts'} onClose={() => setModal(null)} />
+        <DataModal open={modal === 'data'} onClose={() => setModal(null)} users={users} />
+        <BackupModal
+          open={modal === 'backup'}
+          onClose={() => setModal(null)}
+          beforeAction={async () => {
+            await store.saveNow();
+            await reportsSave?.flush();
+          }}
+        />
+        <PasswordModal open={modal === 'password'} onClose={() => setModal(null)} />
+        {auth.isAdmin && <StorageTransfer />}
+        <Toaster />
+      </div>
     </EquipmentContext.Provider>
   );
 }
