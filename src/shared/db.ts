@@ -1,5 +1,6 @@
 /**
- * Storage layer. Two interchangeable engines with the same API:
+ * Storage layer. Interchangeable engines with the same API:
+ *  - "cloud"   : Supabase (cloud build only, see cloud/store.ts);
  *  - "sqlite"  : the local server (server/) stores everything in data/annotator.db
  *                → data is permanent and shared by every device of the network;
  *  - "browser" : IndexedDB inside the browser (fallback when the app is not served by server/,
@@ -221,9 +222,23 @@ const sqlite: Engine = {
   },
 };
 
+// ================================================================== Cloud engine (Supabase, cloud build only)
+/** Same operations, plus versioned saves. Implemented in cloud/store.ts, which registers itself here. */
+export interface CloudEngine extends Engine {
+  getVersioned<T>(key: string): Promise<{ value: T | undefined; updated: number }>;
+  listVersioned<T>(prefix: string): Promise<[string, T, number][]>;
+  saveVersioned(key: string, value: unknown, base: number | 'new' | null): Promise<SaveResult>;
+}
+let cloud: CloudEngine | null = null;
+/** Called after a cloud sign-in (null at sign-out). The local build never calls it. */
+export function setCloudEngine(engine: CloudEngine | null) {
+  cloud = engine;
+  infoPromise = null;
+}
+
 // ================================================================== Engine selection
 export interface StorageInfo {
-  mode: 'sqlite' | 'browser';
+  mode: 'sqlite' | 'browser' | 'cloud';
   auth?: boolean;
   file?: string;
   projects?: number;
@@ -233,6 +248,7 @@ export interface StorageInfo {
 }
 let infoPromise: Promise<StorageInfo> | null = null;
 export function storageInfo(refresh = false): Promise<StorageInfo> {
+  if (cloud) return Promise.resolve({ mode: 'cloud', auth: true });
   if (!infoPromise || refresh) {
     infoPromise = (async () => {
       try {
@@ -252,7 +268,7 @@ export function storageInfo(refresh = false): Promise<StorageInfo> {
   }
   return infoPromise;
 }
-const engine = async (): Promise<Engine> => ((await storageInfo()).mode === 'sqlite' ? sqlite : browser);
+const engine = async (): Promise<Engine> => cloud ?? ((await storageInfo()).mode === 'sqlite' ? sqlite : browser);
 
 /** Backup helpers (current engine). */
 export const backupDb = {
@@ -279,6 +295,11 @@ export const db = {
   },
   /** Reports of a space with their version (server). Without the server: version 0 (no concurrent use). */
   async listReportsVersioned(ownerId: string): Promise<{ report: DailyReport; updated: number }[]> {
+    if (cloud)
+      return (await cloud.listVersioned<DailyReport>(`report:${ownerId}:`))
+        .filter(([, v]) => v && v.ownerId === ownerId)
+        .map(([, report, updated]) => ({ report, updated }))
+        .sort((a, b) => a.report.date.localeCompare(b.report.date));
     if ((await storageInfo()).mode !== 'sqlite') return (await db.listReports(ownerId)).map((report) => ({ report, updated: 0 }));
     const rows = (await getJSON<[string, DailyReport, number][]>(`kv?prefix=${enc(`report:${ownerId}:`)}&versions=1`)) ?? [];
     return rows
@@ -288,6 +309,10 @@ export const db = {
   },
   /** One report and its version (server). */
   async getReportVersioned(id: string): Promise<{ report?: DailyReport; updated: number }> {
+    if (cloud) {
+      const { value, updated } = await cloud.getVersioned<DailyReport>('report:' + id);
+      return { report: value, updated };
+    }
     if ((await storageInfo()).mode !== 'sqlite') return { report: await db.getReport(id), updated: 0 };
     const r = await http('GET', `kv/${enc('report:' + id)}`);
     const v = (await r.json()) as DailyReport | null;
@@ -298,6 +323,7 @@ export const db = {
    * Someone else saved in between → { conflict } with their version, nothing is written.
    */
   async saveReport(r: DailyReport, base: number | 'new' | null): Promise<SaveResult> {
+    if (cloud) return cloud.saveVersioned('report:' + r.id, r, base);
     if ((await storageInfo()).mode !== 'sqlite') {
       await db.putReport(r);
       return { ok: true, updated: 0 };
@@ -406,6 +432,12 @@ export type SaveResult = { ok: true; updated: number } | { ok: false; conflict: 
  */
 export async function kvUpdate<T>(key: string, fn: (cur: T | undefined) => T): Promise<T> {
   for (let attempt = 0; attempt < 4; attempt++) {
+    if (cloud) {
+      const { value, updated } = await cloud.getVersioned<T>(key);
+      const next = fn(value);
+      if ((await cloud.saveVersioned(key, next, updated || 'new')).ok) return next;
+      continue;
+    }
     const g = await fetch(`/api/kv/${encodeURIComponent(key)}`, { cache: 'no-store' });
     if (g.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
     if (!g.ok) throw new Error(((await g.json().catch(() => ({}))) as { error?: string }).error || `Serveur : ${g.status}`);

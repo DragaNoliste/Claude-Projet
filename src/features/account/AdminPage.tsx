@@ -26,6 +26,7 @@ function RoleBadge({ role }: { role: Role }) {
 
 // ------------------------------------------------------------------ New account
 function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => void }) {
+  const { cloud } = useAuth(); // cloud version: people sign in with their e-mail address
   const empty = { name: '', username: '', password: generatePassword(), role: 'user' as Role, canEdit: false, profile: users.users[0]?.id ?? '' };
   const [f, setF] = useState(empty);
   const [busy, setBusy] = useState(false);
@@ -52,8 +53,17 @@ function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => 
         <Field label="Nom affiché" htmlFor="na-name">
           <input id="na-name" className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="ex. NAJIB" />
         </Field>
-        <Field label="Identifiant de connexion" htmlFor="na-user">
-          <input id="na-user" className={inputCls} required autoComplete="off" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value.trim() })} placeholder="ex. najib" />
+        <Field label={cloud ? 'E-mail de connexion' : 'Identifiant de connexion'} htmlFor="na-user">
+          <input
+            id="na-user"
+            type={cloud ? 'email' : 'text'}
+            className={inputCls}
+            required
+            autoComplete="off"
+            value={f.username}
+            onChange={(e) => setF({ ...f, username: e.target.value.trim() })}
+            placeholder={cloud ? 'ex. najib@societe.ma' : 'ex. najib'}
+          />
         </Field>
         <Field label="Mot de passe initial" htmlFor="na-pass" hint="Généré automatiquement ; modifiable.">
           <div className="flex gap-1">
@@ -282,7 +292,13 @@ export function AdminPage({ users }: { users: UsersStore }) {
         ))}
       </div>
       <p className="text-xs text-slate-500">
-        Mot de passe administrateur oublié : sur le PC serveur, lancez <span className="font-mono text-slate-400">npm run reset-password -- &lt;identifiant&gt; &lt;nouveau&gt;</span>.
+        {auth.cloud ? (
+          'Mot de passe administrateur oublié : il se réinitialise depuis le tableau de bord Supabase.'
+        ) : (
+          <>
+            Mot de passe administrateur oublié : sur le PC serveur, lancez <span className="font-mono text-slate-400">npm run reset-password -- &lt;identifiant&gt; &lt;nouveau&gt;</span>.
+          </>
+        )}
       </p>
 
       <Modal open={!!reset} onClose={() => setReset(null)} title={`Nouveau mot de passe — ${reset?.acc.name ?? ''}`}>
@@ -318,7 +334,7 @@ export function AdminPage({ users }: { users: UsersStore }) {
       {/* phase 3: history of the changes and automatic backups */}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <HistoryPanel />
-        <BackupsPanel />
+        {!auth.cloud && <BackupsPanel />}
       </div>
     </div>
   );

@@ -97,7 +97,7 @@ export function StorageTransfer() {
 export function StorageBadge() {
   const [label, setLabel] = useState('');
   useEffect(() => {
-    storageInfo().then((i) => setLabel(i.mode === 'sqlite' ? `Base SQLite : ${i.file ?? 'data/annotator.db'}` : 'Stockage : ce navigateur'));
+    storageInfo().then((i) => setLabel(i.mode === 'sqlite' ? `Base SQLite : ${i.file ?? 'data/annotator.db'}` : i.mode === 'cloud' ? 'Stockage : cloud' : 'Stockage : ce navigateur'));
   }, []);
   return label ? <span className="font-semibold text-slate-400">{label}</span> : null;
 }

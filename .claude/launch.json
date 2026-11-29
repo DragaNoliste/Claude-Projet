@@ -9,6 +9,15 @@
         "dev"
       ],
       "port": 5174
+    },
+    {
+      "name": "controle-production-cloud",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:cloud"
+      ],
+      "port": 5175
     }
   ]
 }

@@ -1,15 +1,16 @@
 /**
  * Pilotage (phase 4): where each project and tank stands against its planning, the forecast at the pace of the
  * weekly follow-up files, man-hours vs budget, labour cost vs budget (administrator and managers) and productivity.
- * Every figure comes from the server (/api/performance), computed by the shared core.
+ * Every figure is computed by the shared core (see ./api.ts).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Icon, inputCls, Modal, toast } from '../../shared/ui';
-import { db, kvUpdate, SESSION_LOST } from '../../shared/db';
+import { db, kvUpdate } from '../../shared/db';
+import { getPerf, type Perf } from './api';
 import { useLive } from '../../shared/live';
 import { navigate } from '../../shared/nav';
 import { useAuth } from '../account/auth';
-import { frDate, type CostSettings, type Performance, type Plan, type Planning, type ProjectPerf, type ScheduleStatus, type TankPerf } from '../../core';
+import { frDate, type CostSettings, type Plan, type Planning, type ProjectPerf, type ScheduleStatus, type TankPerf } from '../../core';
 import type { ReportSettings } from '../reports/types';
 
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? '—' : `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d })} %`);
@@ -24,15 +25,6 @@ export const STATUS_STYLE: Record<ScheduleStatus, string> = {
 };
 export function ScheduleChip({ s }: { s: ScheduleStatus }) {
   return <span className={`inline-flex whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${STATUS_STYLE[s]}`}>{s}</span>;
-}
-
-type Perf = Performance & { seesCosts: boolean };
-async function getPerf(): Promise<Perf> {
-  const r = await fetch('/api/performance', { cache: 'no-store' });
-  if (r.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
-  const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((d as { error?: string } | null)?.error || `Serveur : ${r.status}`);
-  return d as Perf;
 }
 
 /** Progress bar with the planned position as a marker. */

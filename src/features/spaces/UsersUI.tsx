@@ -155,7 +155,7 @@ export function UserMenu({
             )}
             {auth.isAdmin && (
               <button type="button" onClick={act(onOpenBackup)} className={item}>
-                <Icon name="save" className="h-4 w-4 text-steel" /> Sauvegarde / restauration (.zip)
+                <Icon name="save" className="h-4 w-4 text-steel" /> {auth.cloud ? 'Sauvegarde (.zip)' : 'Sauvegarde / restauration (.zip)'}
               </button>
             )}
             {auth.isAdmin && auth.user && (

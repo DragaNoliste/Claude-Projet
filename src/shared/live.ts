@@ -54,6 +54,12 @@ function setState(v: boolean) {
   window.dispatchEvent(new Event(STATE));
 }
 
+/** The cloud version receives its changes from Supabase (cloud/live.ts) and passes them on here. */
+export function emitLive(e: LiveEvent) {
+  window.dispatchEvent(new CustomEvent<LiveEvent>(EVENT, { detail: e }));
+}
+export const setLiveConnected = setState;
+
 /** Called for every change made by someone else. */
 export function useLive(fn: (e: LiveEvent) => void) {
   useEffect(() => {

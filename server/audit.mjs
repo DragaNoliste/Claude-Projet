@@ -16,17 +16,9 @@ const parse = (v) => {
   }
 };
 
-/** What changed, in words. */
-function describe(key, before, after) {
-  if (/^report:/.test(key)) return core.reportChanges(parse(before), parse(after)).join(' · ') || 'aucun changement visible';
-  if (before === null && after) return 'créé';
-  if (before !== null && !after) return 'supprimé';
-  if (/^progress:/.test(key)) return 'fichier de suivi réimporté';
-  if (/^nomenclature:/.test(key)) return 'nomenclature réimportée';
-  if (/^reportSettings:/.test(key)) return 'paramètres des rapports modifiés';
-  if (key === 'users') return 'espaces / listes d’équipements modifiés';
-  return 'modifié';
-}
+/** What changed, in words (stored texts; empty = does not exist). */
+const exists = (v) => (v ? (parse(v) ?? v) : undefined);
+const describe = (key, before, after) => core.describeChange(key, exists(before), exists(after));
 
 /**
  * Records a change. `before` / `after`: stored text (null / '' = does not exist).

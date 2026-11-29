@@ -26,3 +26,5 @@ export * from './planning.ts';
 export * from './costs.ts';
 export * from './performance.ts';
 export * from './monthly.ts';
+export * from './figures.ts';
+export * from './history.ts';

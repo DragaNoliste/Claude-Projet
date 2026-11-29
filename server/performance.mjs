@@ -19,10 +19,7 @@ const parse = (v) => {
 
 export function performanceApi(req, res, me) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Méthode non prise en charge.' });
-  const data = load(me);
-  const planning = { ...core.emptyPlanning(), ...(parse(q.kvGet.get('planning')?.value) ?? {}) };
   const seesCosts = me.role === 'admin' || me.role === 'manager';
-  const costs = seesCosts ? { ...core.emptyCostSettings(), ...(parse(q.kvGet.get('costSettings')?.value) ?? {}) } : null;
-  const result = core.performance({ data, reportSpaces: data.reportSpaces, planning, costs, today: core.toISO(new Date()) });
-  return send(res, 200, { ...result, seesCosts });
+  const costs = seesCosts ? parse(q.kvGet.get('costSettings')?.value) : false;
+  return send(res, 200, core.performanceAnswer(load(me), parse(q.kvGet.get('planning')?.value), costs));
 }

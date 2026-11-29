@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useAuth } from './auth';
 import { createBackup, readBackup, type BackupInfo } from './backup';
 import { Button, Icon, Modal, toast } from '../../shared/ui';
 
@@ -9,6 +10,8 @@ export function BackupModal({ open, onClose, beforeAction }: { open: boolean; on
   const [busy, setBusy] = useState<{ text: string; pct?: number } | null>(null);
   const [pending, setPending] = useState<{ name: string; info: BackupInfo; restore: Awaited<ReturnType<typeof readBackup>>['restore'] } | null>(null);
   const progress = (text: string, done?: number, total?: number) => setBusy({ text, pct: total ? Math.round(((done ?? 0) / total) * 100) : undefined });
+  // cloud version: download only, until the data has been imported and validated (migration phase 4)
+  const { cloud } = useAuth();
 
   const doBackup = async () => {
     try {
@@ -37,12 +40,19 @@ export function BackupModal({ open, onClose, beforeAction }: { open: boolean; on
   };
 
   return (
-    <Modal open={open} onClose={() => !busy && (setPending(null), onClose())} title="Sauvegarde / restauration des données">
+    <Modal open={open} onClose={() => !busy && (setPending(null), onClose())} title={cloud ? 'Sauvegarde des données' : 'Sauvegarde / restauration des données'}>
       <div className="space-y-5">
-        <p className="text-sm leading-relaxed text-slate-400">
-          Vos données sont enregistrées <b className="text-slate-200">uniquement dans ce navigateur</b>. Faites régulièrement une sauvegarde et copiez le fichier sur une clé USB, un disque ou OneDrive
-          : elle contient <b className="text-slate-200">tous les utilisateurs</b>, projets photo, rapports journaliers, photos originales, listes d’équipements et paramètres.
-        </p>
+        {cloud ? (
+          <p className="text-sm leading-relaxed text-slate-400">
+            Télécharge une copie des projets photo, rapports journaliers, photos, listes d’équipements et paramètres enregistrés dans le cloud (sans les comptes, l’historique ni les liens des réservoirs).
+            Le téléchargement des images compte dans le trafic mensuel de l’offre.
+          </p>
+        ) : (
+          <p className="text-sm leading-relaxed text-slate-400">
+            Vos données sont enregistrées <b className="text-slate-200">uniquement dans ce navigateur</b>. Faites régulièrement une sauvegarde et copiez le fichier sur une clé USB, un disque ou OneDrive
+            : elle contient <b className="text-slate-200">tous les utilisateurs</b>, projets photo, rapports journaliers, photos originales, listes d’équipements et paramètres.
+          </p>
+        )}
 
         <section className="space-y-2 rounded-md border border-navy-700 bg-navy-950/40 p-4">
           <h3 className="flex items-center gap-2 text-sm font-bold">
@@ -54,7 +64,7 @@ export function BackupModal({ open, onClose, beforeAction }: { open: boolean; on
           </Button>
         </section>
 
-        <section className="space-y-2 rounded-md border border-navy-700 bg-navy-950/40 p-4">
+        <section className={`space-y-2 rounded-md border border-navy-700 bg-navy-950/40 p-4 ${cloud ? 'hidden' : ''}`}>
           <h3 className="flex items-center gap-2 text-sm font-bold">
             <Icon name="upload" className="h-4 w-4 text-accent" /> Restaurer
           </h3>

@@ -7,20 +7,19 @@ import tailwindcss from '@tailwindcss/vite';
  * The data requests (/api) go to the real server on port 5173 (PM2), so you work on the real data:
  * sign in with your usual account.
  * Production: `npm run build` → dist/, served by server/index.mjs on port 5173.
+ *
+ * Cloud version (under construction): `npm run dev:cloud` → http://localhost:5175, `npm run build:cloud` →
+ * dist-cloud/. It talks to Supabase (.env.local) and never to the local server or its data.
  */
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  // Relative base so the production build (dist/) can be opened from any folder.
-  base: './',
-  server: {
-    port: 5174,
-    strictPort: true,
-    open: false,
-    proxy: { '/api': 'http://localhost:5173' },
-  },
-  preview: {
-    port: 5174,
-    strictPort: true,
-    proxy: { '/api': 'http://localhost:5173' },
-  },
+export default defineConfig(({ mode }) => {
+  const cloud = mode === 'cloud';
+  const proxy: Record<string, string> = cloud ? {} : { '/api': 'http://localhost:5173' };
+  return {
+    plugins: [react(), tailwindcss()],
+    // Relative base so the production build (dist/) can be opened from any folder.
+    base: './',
+    build: { outDir: cloud ? 'dist-cloud' : 'dist' },
+    server: { port: cloud ? 5175 : 5174, strictPort: true, open: false, proxy },
+    preview: { port: cloud ? 5175 : 5174, strictPort: true, proxy },
+  };
 });

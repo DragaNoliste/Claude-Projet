@@ -5,36 +5,16 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Icon, inputCls, Modal, toast } from '../../shared/ui';
-import { SESSION_LOST } from '../../shared/db';
 import { useLive } from '../../shared/live';
 import { useAuth } from './auth';
+import { historyApi, serverGet, type Entry } from './historyApi';
 import { reportChanges } from '../../core';
 import type { DailyReport } from '../reports/types';
 
-interface Entry {
-  id: number;
-  at: number;
-  last_at: number;
-  account_name: string | null;
-  kind: string;
-  key: string;
-  action: 'create' | 'update' | 'delete' | 'restore';
-  summary: string | null;
-  saves: number;
-  has_before: number;
-}
 interface Backup {
   file: string;
   size: number;
   at: number;
-}
-
-async function get<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`/api/${path}`, { cache: 'no-store', ...init });
-  if (r.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
-  const d = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((d as { error?: string } | null)?.error || `Serveur : ${r.status}`);
-  return d as T;
 }
 
 const ACTION: Record<Entry['action'], [string, string]> = {
@@ -67,7 +47,8 @@ export function HistoryPanel({ keyPrefix = '', title = 'Historique des modificat
   const [days, setDays] = useState(initialDays);
   const [open, setOpen] = useState<Entry | null>(null);
   const load = useCallback(() => {
-    get<Entry[]>(`audit?key=${encodeURIComponent(filter)}&days=${days}&limit=400`)
+    historyApi
+      .list(filter, days)
       .then(setList)
       .catch((e: Error) => toast(`Historique illisible : ${e.message}`, 'error'));
   }, [filter, days]);
@@ -164,11 +145,13 @@ function BeforeModal({ entry, canRestore, onClose, onRestored }: { entry: Entry;
   const [current, setCurrent] = useState<unknown>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    get<{ before: unknown }>(`audit/${entry.id}`)
-      .then((d) => setBefore(d.before))
+    historyApi
+      .before(entry.id)
+      .then(setBefore)
       .catch((e: Error) => toast(e.message, 'error'));
     if (entry.key.startsWith('report:'))
-      get<unknown>(`kv/${encodeURIComponent(entry.key)}`)
+      historyApi
+        .current(entry.key)
         .then(setCurrent)
         .catch(() => setCurrent(null));
   }, [entry]);
@@ -178,7 +161,7 @@ function BeforeModal({ entry, canRestore, onClose, onRestored }: { entry: Entry;
     if (!confirm(`Remettre « ${itemName(entry.key)} » dans l’état d’avant le ${when(entry.at)} ? La version actuelle reste dans l’historique.`)) return;
     setBusy(true);
     try {
-      await get(`audit/${entry.id}/restore`, { method: 'POST' });
+      await historyApi.restore(entry.id);
       toast('Version d’avant remise en place.', 'success');
       onRestored();
       onClose();
@@ -258,7 +241,7 @@ function BeforeModal({ entry, canRestore, onClose, onRestored }: { entry: Entry;
 export function BackupsPanel() {
   const [list, setList] = useState<Backup[] | null>(null);
   useEffect(() => {
-    get<Backup[]>('backups')
+    serverGet<Backup[]>('backups')
       .then(setList)
       .catch(() => setList([]));
   }, []);

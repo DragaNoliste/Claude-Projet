@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-cloud
 *.log
 Sauvegardes/
 .claude/settings.local.json
@@ -10,3 +11,8 @@ archive/prototype-v2/data.js
 archive/prototype-v2/test-data/
 logs/
 data/
+
+# Cloud settings and keys: never published (.env.example holds the names only)
+.env
+.env.*
+!.env.example

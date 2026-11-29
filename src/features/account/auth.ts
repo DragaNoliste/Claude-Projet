@@ -38,16 +38,43 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+type ChangePassword = (current: string, next: string) => Promise<unknown>;
+const serverPassword: ChangePassword = (current, next) => call('POST', 'auth/password', { current, next });
+let passwordImpl = serverPassword;
+/** The cloud version changes the password in Supabase (null = back to the server). */
+export function setPasswordChange(fn: ChangePassword | null) {
+  passwordImpl = fn ?? serverPassword;
+}
+
+/** Administration of the accounts. */
+export interface AccountsApi {
+  list(): Promise<Account[]>;
+  create(a: Partial<Account> & { password: string }): Promise<Account>;
+  update(id: string, a: Partial<Account> & { password?: string }): Promise<Account>;
+  remove(id: string): Promise<unknown>;
+}
+const serverAccounts: AccountsApi = {
+  list: () => call<Account[]>('GET', 'accounts'),
+  create: (a) => call<Account>('POST', 'accounts', a),
+  update: (id, a) => call<Account>('PUT', `accounts/${encodeURIComponent(id)}`, a),
+  remove: (id) => call('DELETE', `accounts/${encodeURIComponent(id)}`),
+};
+let accountsImpl = serverAccounts;
+/** The cloud version administers the accounts through Supabase (null = back to the server). */
+export function setAccountsApi(api: AccountsApi | null) {
+  accountsImpl = api ?? serverAccounts;
+}
+
 export const authApi = {
   status: () => call<AuthStatus>('GET', 'auth/status'),
   login: (username: string, password: string) => call<{ user: Account }>('POST', 'auth/login', { username, password }),
   setup: (username: string, name: string, password: string, profile: string | null) => call<{ user: Account }>('POST', 'auth/setup', { username, name, password, profile }),
   logout: () => call('POST', 'auth/logout'),
-  changePassword: (current: string, next: string) => call('POST', 'auth/password', { current, next }),
-  list: () => call<Account[]>('GET', 'accounts'),
-  create: (a: Partial<Account> & { password: string }) => call<Account>('POST', 'accounts', a),
-  update: (id: string, a: Partial<Account> & { password?: string }) => call<Account>('PUT', `accounts/${encodeURIComponent(id)}`, a),
-  remove: (id: string) => call('DELETE', `accounts/${encodeURIComponent(id)}`),
+  changePassword: (current: string, next: string) => passwordImpl(current, next),
+  list: () => accountsImpl.list(),
+  create: (a: Partial<Account> & { password: string }) => accountsImpl.create(a),
+  update: (id: string, a: Partial<Account> & { password?: string }) => accountsImpl.update(id, a),
+  remove: (id: string) => accountsImpl.remove(id),
 };
 
 export interface AuthState {
@@ -58,6 +85,8 @@ export interface AuthState {
   /** manager or administrator: access to the management overview */
   isManager: boolean;
   logout: () => void;
+  /** cloud version under construction: the pages that still need the local server are hidden */
+  cloud?: boolean;
 }
 export const AuthContext = createContext<AuthState>({ user: null, canEdit: true, isAdmin: true, isManager: true, logout: () => {} });
 export const useAuth = () => useContext(AuthContext);

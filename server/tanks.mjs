@@ -33,27 +33,21 @@ export function load(me) {
       .map((r) => [r.key, parse(r.value)])
       .filter(([, v]) => v);
   const users = parse(q.kvGet.get('users')?.value ?? '[]') ?? [];
-  const settings = Object.fromEntries(kv('reportSettings:').map(([k, v]) => [k.split(':')[1], v]));
-  const reports = kv('report:').map(([, v]) => v);
-  const reportSpaces = Object.keys(settings)
-    .filter((id) => !space || id === space)
-    .map((id) => ({ id, settings: settings[id], reports: reports.filter((r) => r.ownerId === id).sort((a, b) => a.date.localeCompare(b.date)) }));
-  const photoProjects = q.projList
-    .all()
-    .map((r) => parse(r.data))
-    .filter((p) => p && (!space || (p.ownerId || 'khalid') === space))
-    .map((p) => ({ id: p.id, name: p.name ?? '', designation: p.designation ?? '', photos: p.photos?.length ?? 0, ownerId: p.ownerId }));
-  const links = { line: {}, excel: {} };
-  for (const l of q.linksAll.all()) if (links[l.kind]) links[l.kind][l.key] = l.tank_id;
-  const data = core.tankData({
-    spaces: users,
-    snapshots: kv('progress:').map(([, v]) => v),
-    reportSpaces,
-    nomenclatures: kv('nomenclature:').map(([, v]) => v),
-    photoProjects,
-    links,
-  });
-  return Object.assign(data, { reportSpaces });
+  return core.loadTanks(
+    {
+      spaces: users,
+      settings: kv('reportSettings:').map(([k, v]) => [k.split(':')[1], v]),
+      reports: kv('report:').map(([, v]) => v),
+      projects: q.projList
+        .all()
+        .map((r) => parse(r.data))
+        .filter(Boolean),
+      snapshots: kv('progress:').map(([, v]) => v),
+      nomenclatures: kv('nomenclature:').map(([, v]) => v),
+      links: q.linksAll.all(),
+    },
+    space,
+  );
 }
 
 export async function tanks(req, res, me, parts) {
@@ -62,22 +56,14 @@ export async function tanks(req, res, me, parts) {
   const admin = me.role === 'admin';
 
   if (m === 'GET' && !id) {
-    const d = load(me);
-    return send(res, 200, {
-      tanks: core.tankSummaries(d),
-      // what the matching could not place: shown to the administrator for review
-      review: admin ? core.unmatched(d) : null,
-      spaces: [...new Set(d.lines.map((l) => l.space))],
-    });
+    return send(res, 200, core.tankList(load(me), admin));
   }
 
   // Tank of an equipment text (activity line, photo project) or of a follow-up tank: used by the links between pages.
   if (m === 'GET' && id === 'resolve') {
     const url = new URL(req.url, 'http://localhost');
-    const d = load(me);
-    const excel = url.searchParams.get('excel');
-    const tid = excel ? (d.reg.excel.get(excel)?.id ?? null) : core.matchEquipment(d.reg, url.searchParams.get('projet') ?? '', url.searchParams.get('equipement') ?? '', d.links);
-    return send(res, 200, { id: tid });
+    const p = url.searchParams;
+    return send(res, 200, { id: core.resolveTank(load(me), { excel: p.get('excel'), projet: p.get('projet'), equipement: p.get('equipement') }) });
   }
 
   if (m === 'GET' && id === 'history') {
@@ -107,14 +93,8 @@ export async function tanks(req, res, me, parts) {
   }
 
   if (m === 'GET' && id) {
-    const d = load(me);
-    const t = core.tankDetail(d, id);
-    if (!t) return send(res, 404, { error: 'Réservoir inconnu.' });
-    const nom = d.nomenclatures.find((n) => core.normText(n.project) === core.normText(t.project));
-    return send(res, 200, {
-      ...t,
-      nomenclature: nom ? { file: nom.file, importedAt: nom.importedAt, versions: q.histList.all(`nomenclature:${nom.project}`).length } : null,
-    });
+    const page = core.tankPage(load(me), id, (key) => q.histList.all(key).length);
+    return page ? send(res, 200, page) : send(res, 404, { error: 'Réservoir inconnu.' });
   }
 
   return send(res, 405, { error: 'Méthode non prise en charge.' });

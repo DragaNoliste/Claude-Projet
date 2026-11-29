@@ -24,6 +24,7 @@ import { TanksPage } from './features/tanks/TanksPage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { useNavigation, type NavTarget } from './shared/nav';
 import { useLiveState } from './shared/live';
+import { HistoryPanel } from './features/account/HistoryPanel';
 
 type LeftTab = 'project' | 'style' | 'export';
 type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'admin';
@@ -43,7 +44,9 @@ export default function App() {
     ['avancement', 'chart', 'Avancement'],
     ['pilotage', 'gauge', 'Pilotage'],
     ...(auth.isAdmin && auth.user ? ([['admin', 'shield', 'Administration']] as [Mode, string, string][]) : []),
-  ];
+  ] as [Mode, string, string][];
+  // cloud version: a manager (not administrator) reaches the change history, which is part of the administration page
+  if (auth.cloud && auth.isManager && !auth.isAdmin) modes.push(['admin', 'history', 'Historique']);
   const [modeState, setModeState] = useState<Mode>(() => {
     const saved = localStorage.getItem('ipa-mode') as Mode | null;
     return saved && saved !== 'photos' ? saved : auth.isManager && !auth.isAdmin ? 'avancement' : 'rapports';
@@ -85,13 +88,13 @@ export default function App() {
       await store.saveNow();
       await reportsSave?.flush();
       setSaved(true);
-      toast('Travail enregistré sur cet ordinateur.', 'success');
+      toast(auth.cloud ? 'Travail enregistré dans le cloud.' : 'Travail enregistré sur cet ordinateur.', 'success');
     } catch {
       toast('Échec de l’enregistrement.', 'error');
     } finally {
       setSavingNow(false);
     }
-  }, [store, reportsSave]);
+  }, [store, reportsSave, auth.cloud]);
   // Any new change makes the button active again.
   useEffect(() => {
     if (store.saveState === 'saving' || reportsSave?.saving) setSaved(false);
@@ -413,7 +416,13 @@ export default function App() {
           </div>
         ) : mode === 'admin' ? (
           <div className="flex-1">
-            <AdminPage users={users} />
+            {auth.cloud && !auth.isAdmin ? (
+              <div className="mx-auto max-w-[1500px] p-3 sm:p-5">
+                <HistoryPanel />
+              </div>
+            ) : (
+              <AdminPage users={users} />
+            )}
           </div>
         ) : (
           <main className="mx-auto grid w-full max-w-[1800px] flex-1 gap-4 p-3 pl-12 sm:p-5 sm:pl-14 lg:grid-cols-[300px_minmax(0,1fr)_340px] xl:grid-cols-[330px_minmax(0,1fr)_380px]">
@@ -515,7 +524,7 @@ export default function App() {
               · <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-emerald-400' : 'bg-slate-500'}`} /> {live ? 'en direct' : 'hors direct'}
             </span>
           )}{' '}
-          · données enregistrées sur le PC serveur de l’entreprise{auth.user ? ` · connecté : ${auth.user.name}` : ''}
+          · {auth.cloud ? 'version cloud en essai' : 'données enregistrées sur le PC serveur de l’entreprise'}{auth.user ? ` · connecté : ${auth.user.name}` : ''}
         </footer>
 
         {/* ================================================================ Photo tool: icon on the side */}
