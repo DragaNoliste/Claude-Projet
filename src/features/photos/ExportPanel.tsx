@@ -72,7 +72,7 @@ export function ExportPanel({
             Sélection ({sel})
           </Button>
         </div>
-        <p className="text-xs text-slate-500">Traitement 100 % local : aucune photo n’est envoyée sur Internet.</p>
+        <p className="text-xs text-slate-500">Les photos sont traitées dans votre navigateur.</p>
       </div>
     </div>
   );

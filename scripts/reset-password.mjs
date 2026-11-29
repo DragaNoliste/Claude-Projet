@@ -18,8 +18,8 @@ if (!username) {
   console.log('\nUsage : npm run reset-password -- <identifiant> <nouveau-mot-de-passe>');
   process.exit(0);
 }
-if (!password || password.length < 6) {
-  console.error('Mot de passe : 6 caractères minimum.');
+if (!password || password.length < 8) {
+  console.error('Mot de passe : 8 caractères minimum.');
   process.exit(1);
 }
 const acc = db.prepare('SELECT id FROM accounts WHERE username = ? COLLATE NOCASE').get(username);

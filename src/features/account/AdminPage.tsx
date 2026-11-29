@@ -57,7 +57,7 @@ function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => 
         </Field>
         <Field label="Mot de passe initial" htmlFor="na-pass" hint="Généré automatiquement ; modifiable.">
           <div className="flex gap-1">
-            <input id="na-pass" className={`${inputCls} font-mono`} required minLength={6} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+            <input id="na-pass" className={`${inputCls} font-mono`} required minLength={8} autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
             <Button type="button" variant="secondary" icon="refresh" aria-label="Générer un autre mot de passe" onClick={() => setF({ ...f, password: generatePassword() })} />
           </div>
         </Field>
@@ -299,7 +299,7 @@ export function AdminPage({ users }: { users: UsersStore }) {
           >
             <Field label="Nouveau mot de passe" htmlFor="rs-pass" hint="Communiquez-le à la personne ; elle pourra le changer depuis son menu.">
               <div className="flex gap-1">
-                <input id="rs-pass" className={`${inputCls} font-mono`} minLength={6} required value={reset.password} onChange={(e) => setReset({ ...reset, password: e.target.value })} />
+                <input id="rs-pass" className={`${inputCls} font-mono`} minLength={8} required value={reset.password} onChange={(e) => setReset({ ...reset, password: e.target.value })} />
                 <Button type="button" variant="secondary" icon="refresh" aria-label="Générer" onClick={() => setReset({ ...reset, password: generatePassword() })} />
               </div>
             </Field>
@@ -359,8 +359,8 @@ export function PasswordModal({ open, onClose }: { open: boolean; onClose: () =>
         <Field label="Mot de passe actuel" htmlFor="pw-cur">
           <input id="pw-cur" type="password" className={inputCls} autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} />
         </Field>
-        <Field label="Nouveau mot de passe" htmlFor="pw-new" hint="6 caractères minimum.">
-          <input id="pw-new" type="password" className={inputCls} autoComplete="new-password" minLength={6} required value={next} onChange={(e) => setNext(e.target.value)} />
+        <Field label="Nouveau mot de passe" htmlFor="pw-new" hint="8 caractères minimum.">
+          <input id="pw-new" type="password" className={inputCls} autoComplete="new-password" minLength={8} required value={next} onChange={(e) => setNext(e.target.value)} />
         </Field>
         <Field label="Confirmer" htmlFor="pw-again">
           <input id="pw-again" type="password" className={inputCls} autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)} />

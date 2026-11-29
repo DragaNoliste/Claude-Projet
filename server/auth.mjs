@@ -6,6 +6,10 @@
 import crypto from 'node:crypto';
 import { q } from './database.mjs';
 import { json, refuse, send } from './http.mjs';
+import { atServerPc, clientIp, isHttps } from './net.mjs';
+
+/** Login forms are small: nobody may send a large body without being signed in. */
+const SMALL = 10 * 1024;
 
 const SESSION_DAYS = 30;
 const COOKIE = 'ipa_session';
@@ -39,73 +43,84 @@ export const sessionAccount = (req) => {
   const t = cookieOf(req);
   return t ? q.sesGet.get(t, Date.now()) : undefined;
 };
-const startSession = (res, acc) => {
+/** Session cookie; "Secure" (sent over HTTPS only) when the visitor comes through HTTPS. */
+const cookie = (req, value, age) => `${COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${isHttps(req) ? '; Secure' : ''}`;
+const startSession = (req, res, acc) => {
   const token = crypto.randomBytes(32).toString('base64url');
   q.sesPut.run(token, acc.id, Date.now() + SESSION_DAYS * 86400000);
   q.accLogin.run(Date.now(), acc.id);
-  res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86400}`);
+  res.setHeader('Set-Cookie', cookie(req, token, SESSION_DAYS * 86400));
 };
-const isLoopback = (req) => /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
-const validPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 200;
+const validPassword = (p) => typeof p === 'string' && p.length >= 8 && p.length <= 200;
 const cleanUser = (u) => String(u || '').trim();
 
-// Brute-force protection: 8 failed logins per address → 5 minutes pause.
+// Brute-force protection: 8 failed logins per visitor address → 5 minutes pause. An account attacked from many
+// addresses is paused too (50 failures), so that guessing cannot be spread out.
+const PAUSE = 5 * 60000;
 const failures = new Map();
-const blocked = (ip) => {
-  const f = failures.get(ip);
-  return f && f.n >= 8 && Date.now() - f.at < 5 * 60000;
+const blocked = (key, max) => {
+  const f = failures.get(key);
+  return !!f && f.n >= max && Date.now() - f.at < PAUSE;
 };
-const fail = (ip) => {
-  const f = failures.get(ip);
-  failures.set(ip, { n: f && Date.now() - f.at < 5 * 60000 ? f.n + 1 : 1, at: Date.now() });
+const fail = (key) => {
+  if (failures.size > 5000) for (const [k, f] of failures) if (Date.now() - f.at >= PAUSE) failures.delete(k);
+  const f = failures.get(key);
+  failures.set(key, { n: f && Date.now() - f.at < PAUSE ? f.n + 1 : 1, at: Date.now() });
 };
+/** Checked when the user name does not exist, so that the answer takes the same time. */
+const nobody = hashPassword(crypto.randomBytes(24).toString('hex'));
 
 export async function auth(req, res, action) {
   const m = req.method;
   const me = sessionAccount(req);
-  if (action === 'status' && m === 'GET') return send(res, 200, { setupNeeded: q.accCount.get().n === 0, setupAllowed: isLoopback(req), user: me ? publicAccount(me) : null });
+  if (action === 'status' && m === 'GET') return send(res, 200, { setupNeeded: q.accCount.get().n === 0, setupAllowed: atServerPc(req), user: me ? publicAccount(me) : null });
 
   if (action === 'setup' && m === 'POST') {
     // First start: the person sitting at the server PC creates the administrator account.
     if (q.accCount.get().n > 0) return refuse(res, { error: 'Le compte administrateur existe déjà.' });
-    if (!isLoopback(req)) return send(res, 403, { error: 'Le premier compte doit être créé sur le PC serveur (http://localhost:5173).' });
-    const b = await json(req);
+    if (!atServerPc(req)) return send(res, 403, { error: 'Le premier compte doit être créé sur le PC serveur (http://localhost:5173).' });
+    const b = await json(req, SMALL);
     const username = cleanUser(b?.username);
-    if (!username || !validPassword(b?.password)) return refuse(res, { error: 'Identifiant et mot de passe (6 caractères minimum) obligatoires.' });
+    if (!username || !validPassword(b?.password)) return refuse(res, { error: 'Identifiant et mot de passe (8 caractères minimum) obligatoires.' });
     const { salt, hash } = hashPassword(b.password);
     const id = crypto.randomUUID();
     q.accInsert.run(id, username, cleanUser(b.name) || username.toUpperCase(), 'admin', 1, b.profile || null, salt, hash, Date.now());
-    startSession(res, q.accById.get(id));
+    startSession(req, res, q.accById.get(id));
     return send(res, 200, { user: publicAccount(q.accById.get(id)) });
   }
 
   if (action === 'login' && m === 'POST') {
-    const ip = req.socket.remoteAddress || '?';
-    if (blocked(ip)) return refuse(res, { error: 'Trop de tentatives. Réessayez dans 5 minutes.' });
-    const b = await json(req);
+    const ip = `ip:${clientIp(req)}`;
+    const b = await json(req, SMALL);
+    const name = `user:${cleanUser(b?.username).toLowerCase()}`;
+    if (blocked(ip, 8) || blocked(name, 50)) return refuse(res, { error: 'Trop de tentatives. Réessayez dans 5 minutes.' });
     const acc = q.accByName.get(cleanUser(b?.username));
-    if (!acc || !acc.active || typeof b?.password !== 'string' || !checkPassword(b.password, acc)) {
+    const password = typeof b?.password === 'string' ? b.password.slice(0, 200) : '';
+    const ok = checkPassword(password, acc ?? nobody);
+    if (!acc || !acc.active || !ok) {
       fail(ip);
+      fail(name);
       return refuse(res, { error: 'Identifiant ou mot de passe incorrect.' });
     }
     failures.delete(ip);
+    failures.delete(name);
     q.sesPurge.run(Date.now());
-    startSession(res, acc);
+    startSession(req, res, acc);
     return send(res, 200, { user: publicAccount(q.accById.get(acc.id)) });
   }
 
   if (action === 'logout' && m === 'POST') {
     const t = cookieOf(req);
     if (t) q.sesDel.run(t);
-    res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
+    res.setHeader('Set-Cookie', cookie(req, '', 0));
     return send(res, 200, { ok: true });
   }
 
   if (action === 'password' && m === 'POST') {
     if (!me) return send(res, 401, { error: 'Session expirée.' });
-    const b = await json(req);
+    const b = await json(req, SMALL);
     if (typeof b?.current !== 'string' || !checkPassword(b.current, me)) return refuse(res, { error: 'Mot de passe actuel incorrect.' });
-    if (!validPassword(b?.next)) return refuse(res, { error: 'Nouveau mot de passe : 6 caractères minimum.' });
+    if (!validPassword(b?.next)) return refuse(res, { error: 'Nouveau mot de passe : 8 caractères minimum.' });
     const { salt, hash } = hashPassword(b.next);
     q.accPassword.run(salt, hash, me.id);
     return send(res, 200, { ok: true });
@@ -124,7 +139,7 @@ export async function accounts(req, res, me, id) {
     const username = cleanUser(b?.username);
     if (!username || !/^[\p{L}\p{N}._-]{2,40}$/u.test(username)) return refuse(res, { error: 'Identifiant invalide (2 à 40 lettres, chiffres, . _ -).' });
     if (q.accByName.get(username)) return refuse(res, { error: `L’identifiant « ${username} » existe déjà.` });
-    if (!validPassword(b?.password)) return refuse(res, { error: 'Mot de passe : 6 caractères minimum.' });
+    if (!validPassword(b?.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const { salt, hash } = hashPassword(b.password);
     const nid = crypto.randomUUID();
     q.accInsert.run(nid, username, cleanUser(b.name) || username.toUpperCase(), role, role === 'admin' || b.canEdit ? 1 : 0, b.profile || null, salt, hash, Date.now());
@@ -138,7 +153,7 @@ export async function accounts(req, res, me, id) {
   if (m === 'PUT') {
     const active = b.active === undefined ? !!acc.active : !!b.active;
     if (lastAdmin && (role !== 'admin' || !active)) return refuse(res, { error: 'Il faut garder au moins un administrateur actif.' });
-    if (b.password && !validPassword(b.password)) return refuse(res, { error: 'Mot de passe : 6 caractères minimum.' });
+    if (b.password && !validPassword(b.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const profile = 'profile' in b ? b.profile || null : acc.profile;
     q.accUpdate.run(cleanUser(b.name) || acc.name, role, role === 'admin' || b.canEdit ? 1 : 0, profile, active ? 1 : 0, acc.id);
     if (b.password) {

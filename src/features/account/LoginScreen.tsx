@@ -71,7 +71,7 @@ export function LoginScreen({ setup, setupAllowed, onDone }: { setup: boolean; s
                   <input id="lg-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. KHALID" />
                 </Field>
               )}
-              <Field label="Mot de passe" htmlFor="lg-pass" hint={setup ? '6 caractères minimum.' : undefined}>
+              <Field label="Mot de passe" htmlFor="lg-pass" hint={setup ? '8 caractères minimum.' : undefined}>
                 <div className="relative">
                   <input
                     id="lg-pass"

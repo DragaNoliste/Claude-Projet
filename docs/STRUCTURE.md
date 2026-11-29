@@ -118,6 +118,7 @@ Controle Production/
 │   └── reference/                copie figée du code v2.6.0 (référence des tests — ne pas modifier)
 ├── scripts/                      outils : reset-password.mjs, pm2-autostart.vbs
 ├── docs/STRUCTURE.md             ce document
+├── docs/HOSTING.md               publication sur votre domaine (tunnel Cloudflare)
 ├── docs/AUDIT-ET-PLAN.md         audit, carte des dépendances, plan d'intégration par phases
 ├── archive/prototype-v2/         ancienne maquette (référence, non utilisée)
 │

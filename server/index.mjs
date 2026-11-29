@@ -20,10 +20,12 @@ import { send } from './http.mjs';
 import { api } from './api.mjs';
 import { serveStatic } from './static.mjs';
 import { scheduleBackups } from './backup.mjs';
+import { securityHeaders } from './net.mjs';
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
+    securityHeaders(req, res);
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else serveStatic(req, res, url);
   } catch (e) {

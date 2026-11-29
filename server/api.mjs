@@ -27,7 +27,7 @@ export async function api(req, res, url) {
   const [kind, key] = parts;
   const m = req.method;
 
-  if (kind === 'health') return send(res, 200, { ok: true, storage: 'sqlite', auth: true, file: path.relative(ROOT, DB_FILE), ...(sessionAccount(req) ? q.counts.get() : {}) });
+  if (kind === 'health') return send(res, 200, { ok: true, storage: 'sqlite', auth: true, ...(sessionAccount(req) ? { file: path.relative(ROOT, DB_FILE), ...q.counts.get() } : {}) });
   if (kind === 'auth') return auth(req, res, key);
 
   // Everything else needs a signed-in account; writing needs the "modification" right.

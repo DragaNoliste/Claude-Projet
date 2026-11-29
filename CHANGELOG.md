@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 2.11.0 — 28/11/2026 (préparation à la publication sur internet)
+
+- Cookie de session « Secure » à travers un tunnel / proxy HTTPS, en-têtes de sécurité.
+- Blocage des essais de mot de passe par visiteur réel (et par compte après 50 échecs).
+- Premier administrateur uniquement depuis le PC serveur ; aucune information sur la base sans connexion ; requêtes de connexion limitées en taille.
+- Nouveaux mots de passe : 8 caractères minimum. Guide : docs/HOSTING.md.
+
 ## 2.10.0 — 27/11/2026
 
 - **Rapports › Mois (4 sem.)** : les 4 semaines qui se terminent par la semaine choisie, côte à côte avec le total (jours saisis, effectif moyen, heures, activités et taux de réalisation, en attente, poids travaillé, livré selon les fichiers de suivi, HSE), graphiques par semaine et détail par projet. Un clic sur une semaine l’ouvre.

@@ -30,7 +30,7 @@ export const readBody = (req, limit = 200 * 1024 * 1024) =>
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
-export const json = async (req) => JSON.parse((await readBody(req)).toString('utf8') || 'null');
+export const json = async (req, limit) => JSON.parse((await readBody(req, limit)).toString('utf8') || 'null');
 
 /** Input mistakes (wrong password, duplicate name…) are answers, not HTTP errors: the browser console stays clean. */
 export const refuse = (res, body) => send(res, 200, { ...body, refused: true });
