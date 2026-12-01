@@ -18,6 +18,17 @@
         "dev:cloud"
       ],
       "port": 5175
+    },
+    {
+      "name": "controle-production-cloud-preview",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "--mode",
+        "cloud"
+      ],
+      "port": 5175
     }
   ]
 }

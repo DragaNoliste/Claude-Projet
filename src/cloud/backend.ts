@@ -1,7 +1,7 @@
 /** The cloud storage's Backend on Supabase (database rows and the private bucket "photos"). */
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
-import { SESSION_LOST } from '../shared/db';
-import type { Backend, Filter, Row } from './store';
+import { SESSION_LOST } from '../shared/db.ts'; // ".ts": the import script also runs this file in Node
+import type { Backend, Filter, Row } from './store.ts';
 
 const BUCKET = 'photos';
 const PAGE = 1000;
@@ -21,7 +21,7 @@ const ORDER: Record<string, string[]> = {
 };
 
 function fail(error: PostgrestError, status?: number): never {
-  if (status === 401) window.dispatchEvent(new Event(SESSION_LOST));
+  if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_LOST));
   if (error.code === '42501') throw new Error('Modification refusée : vos droits ne le permettent pas.');
   if (error.code === '23503') throw new Error('Impossible : des données sont encore rattachées à cet élément.');
   throw new Error(`Base de données : ${error.message}`);

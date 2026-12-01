@@ -266,7 +266,7 @@ export function CloudRoot() {
             </div>
           ))}
         </dl>
-        <p className="text-sm text-slate-400">Les données n’ont pas encore été transférées. Continuez à travailler dans l’application locale.</p>
+        <p className="text-sm text-slate-400">Version d’essai : continuez à saisir votre travail dans l’application locale jusqu’à la bascule.</p>
         <Button variant="primary" onClick={open} className="h-10 w-full justify-center text-sm">
           Ouvrir l’application (essai)
         </Button>

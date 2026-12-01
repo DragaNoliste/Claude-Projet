@@ -15,6 +15,8 @@ export function memory() {
     spaces: ['workspace_id', 'id'],
     files: ['workspace_id', 'key'],
     tank_links: ['workspace_id', 'kind', 'key'],
+    audit_log: ['id'],
+    document_history: ['id'],
   };
   let clock = 1000;
   const t = (name: string) => (tables[name] ??= []);
@@ -29,6 +31,8 @@ export function memory() {
   const backend: Backend = {
     select: async (n, f) => t(n).filter(match(f)).map((r) => structuredClone(r)),
     insert: async (n, row) => {
+      // like the database, which numbers these rows itself
+      if ((n === 'audit_log' || n === 'document_history') && row.id === undefined) row = { id: t(n).length + 1, ...row };
       if (find(n, row)) return null;
       t(n).push(stored(row));
       return t(n).at(-1)!;
