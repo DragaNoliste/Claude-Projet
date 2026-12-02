@@ -78,11 +78,15 @@ export function supabaseBackend(client: SupabaseClient): Backend {
       throw new Error(`Envoi de l’image impossible : ${error.message}`);
     },
     async download(path) {
-      const { data, error } = await bucket().download(path);
-      if (!error) return data;
-      const status = (error as { originalError?: { status?: number } }).originalError?.status;
-      if (status === 400 || status === 404 || /not found/i.test(error.message)) return undefined;
-      throw new Error(`Lecture de l’image impossible : ${error.message}`);
+      // the free plan sometimes refuses a request when many images are read at once: wait and try again
+      for (let attempt = 1; ; attempt++) {
+        const { data, error } = await bucket().download(path);
+        if (!error) return data;
+        const status = (error as { originalError?: { status?: number } }).originalError?.status;
+        if (status === 400 || status === 404 || /not found/i.test(error.message)) return undefined;
+        if (attempt >= 4) throw new Error(`Lecture de l’image impossible : ${error.message}`);
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+      }
     },
     async call(name, args) {
       const { error, status } = await client.rpc(name, args);

@@ -29,6 +29,19 @@
         "cloud"
       ],
       "port": 5175
+    },
+    {
+      "name": "controle-production-cloud-check",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "--mode",
+        "cloud",
+        "--port",
+        "5176"
+      ],
+      "port": 5176
     }
   ]
 }

@@ -524,7 +524,7 @@ export default function App() {
               · <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-emerald-400' : 'bg-slate-500'}`} /> {live ? 'en direct' : 'hors direct'}
             </span>
           )}{' '}
-          · {auth.cloud ? 'version cloud en essai' : 'données enregistrées sur le PC serveur de l’entreprise'}{auth.user ? ` · connecté : ${auth.user.name}` : ''}
+          · {auth.cloud ? 'données enregistrées dans le cloud' : 'données enregistrées sur le PC serveur de l’entreprise'}{auth.user ? ` · connecté : ${auth.user.name}` : ''}
         </footer>
 
         {/* ================================================================ Photo tool: icon on the side */}
