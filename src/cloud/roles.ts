@@ -6,10 +6,11 @@
  *   admin                         → administrator
  *   editor / viewer + cost access → manager   (viewer: read only)
  *   editor / viewer               → user      (viewer: read only)
+ *   site                          → site      (construction site staff: the parts follow-up only)
  */
 import type { Account } from '../features/account/auth.ts';
 
-export type CloudRole = 'admin' | 'editor' | 'viewer';
+export type CloudRole = 'admin' | 'editor' | 'viewer' | 'site';
 
 export interface Membership {
   workspace_id: string;
@@ -20,11 +21,12 @@ export interface Membership {
   active: boolean;
 }
 
-export const CLOUD_ROLE_LABEL: Record<CloudRole, string> = { admin: 'Administrateur', editor: 'Éditeur', viewer: 'Lecteur' };
+export const CLOUD_ROLE_LABEL: Record<CloudRole, string> = { admin: 'Administrateur', editor: 'Éditeur', viewer: 'Lecteur', site: 'Chantier' };
 
 /** The reverse: what the application's account form asks for → the cloud membership. */
 export function toCloudRights(role: Account['role'], canEdit: boolean): { role: CloudRole; sees_costs: boolean } {
   if (role === 'admin') return { role: 'admin', sees_costs: true };
+  if (role === 'site') return { role: 'site', sees_costs: false };
   return { role: canEdit ? 'editor' : 'viewer', sees_costs: role === 'manager' };
 }
 
@@ -34,7 +36,7 @@ export function toAccount(user: { id: string; email?: string; created_at?: strin
     id: user.id,
     username: email,
     name: fullName.trim() || email.split('@')[0],
-    role: m.role === 'admin' ? 'admin' : m.sees_costs ? 'manager' : 'user',
+    role: m.role === 'admin' ? 'admin' : m.role === 'site' ? 'site' : m.sees_costs ? 'manager' : 'user',
     canEdit: m.role !== 'viewer',
     profile: m.space_id,
     active: m.active,

@@ -3,6 +3,7 @@ import { db } from '../../shared/db';
 import { useAuth } from '../account/auth';
 import { Button, Icon, inputCls, Modal, toast } from '../../shared/ui';
 import { readProgressWorkbook } from './reader';
+import { PartEntry } from './PartEntry';
 import { NOMENCLATURE_KEY, readNomenclature, type Nomenclature } from './nomenclature';
 import { reloadNomenclatures } from '../reports/RepPicker';
 import { STAGES, STATUS_ORDER, weekLabel, weightedStage, type Diagnostic, type ProgressSnapshot, type Tank, type TankStatus } from './parse';
@@ -343,7 +344,29 @@ function ImportProgressModal({ open, onClose, existing, onDone, who }: { open: b
 }
 
 // ------------------------------------------------------------------ page
+/** The two ways to follow progress: the overview of the imported Excel files (unchanged), and the entry part by part. */
 export function ProgressPage() {
+  const [view, setView] = useState<'overview' | 'entry'>('overview');
+  return (
+    <>
+      <div className="mx-auto flex w-full max-w-[1800px] gap-1 px-3 pt-3 sm:px-5">
+        {(
+          [
+            ['overview', 'Vue d’ensemble (fichiers Excel)'],
+            ['entry', 'Saisie par pièce'],
+          ] as const
+        ).map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setView(k)} className={`rounded-md border px-3 py-1.5 text-xs font-bold tracking-wide ${view === k ? 'border-accent bg-accent/15 text-white' : 'border-navy-600 text-slate-300 hover:border-slate-400'}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {view === 'overview' ? <ProgressOverview /> : <PartEntry />}
+    </>
+  );
+}
+
+function ProgressOverview() {
   const auth = useAuth();
   const { all, reload } = useSnapshots();
   const [week, setWeek] = useState<string | null>(null);

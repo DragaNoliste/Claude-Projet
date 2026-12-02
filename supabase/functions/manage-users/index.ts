@@ -7,7 +7,7 @@
 
 export interface Member {
   user_id: string;
-  role: 'admin' | 'editor' | 'viewer';
+  role: 'admin' | 'editor' | 'viewer' | 'site';
   space_id: string | null;
   sees_costs: boolean;
   active: boolean;
@@ -75,15 +75,15 @@ export async function manage(directory: Directory, caller: string, body: Record<
   /** role, space, cost access and state asked for, checked */
   const wanted = async (current: Member): Promise<Member> => {
     const role = (body.role ?? current.role) as Member['role'];
-    if (!['admin', 'editor', 'viewer'].includes(role)) throw new Refusal('Rôle inconnu.');
+    if (!['admin', 'editor', 'viewer', 'site'].includes(role)) throw new Refusal('Rôle inconnu.');
     let space = body.space_id === undefined ? current.space_id : text(body.space_id, 60) || null;
-    if (role === 'admin') space = null; // an administrator sees every space
+    if (role === 'admin' || role === 'site') space = null; // an administrator sees every space; site staff have no space (parts follow-up only)
     if (space && !(await directory.spaceExists(workspace, space))) throw new Refusal('Espace inconnu.');
     return {
       user_id: current.user_id,
       role,
       space_id: space,
-      sees_costs: role === 'admin' || (body.sees_costs === undefined ? current.sees_costs : body.sees_costs === true),
+      sees_costs: role === 'admin' || (role !== 'site' && (body.sees_costs === undefined ? current.sees_costs : body.sees_costs === true)),
       active: body.active === undefined ? current.active : body.active === true,
     };
   };

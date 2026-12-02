@@ -8,6 +8,7 @@ const ROLE_HELP: Record<Role, string> = {
   admin: 'Tous les droits, gère les comptes et les accès.',
   manager: 'Voit tous les espaces de données (KHALID, NAJIB… et ceux ajoutés plus tard) et la vue d’ensemble de l’avancement.',
   user: 'Voit uniquement son espace de données (si un espace lui est attribué) et l’avancement.',
+  site: 'Personnel du chantier : ne voit ni les rapports ni le tableau de bord. Choisit un projet, voit ses pièces et leur avancement, et remplit seulement réception, pose et blocage.',
 };
 
 /** Random password the administrator hands over (the user can change it afterwards). */
@@ -20,7 +21,7 @@ function generatePassword() {
 const when = (t: number | null) => (t ? new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : 'jamais');
 
 function RoleBadge({ role }: { role: Role }) {
-  const cls = role === 'admin' ? 'border-accent/50 bg-accent/15 text-accent' : role === 'manager' ? 'border-sky-400/40 bg-sky-400/10 text-sky-200' : 'border-navy-600 bg-navy-800 text-slate-300';
+  const cls = role === 'admin' ? 'border-accent/50 bg-accent/15 text-accent' : role === 'manager' ? 'border-sky-400/40 bg-sky-400/10 text-sky-200' : role === 'site' ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200' : 'border-navy-600 bg-navy-800 text-slate-300';
   return <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${cls}`}>{ROLE_LABEL[role]}</span>;
 }
 
@@ -75,6 +76,7 @@ function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => 
           <select id="na-role" className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
             <option value="user">Utilisateur</option>
             <option value="manager">Manager</option>
+            <option value="site">Chantier</option>
             <option value="admin">Administrateur</option>
           </select>
         </Field>
@@ -90,7 +92,7 @@ function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => 
         </Field>
         <div className="flex items-end">
           <div className="w-full rounded-md border border-navy-700 px-3">
-            <Toggle label="Peut ajouter / modifier" checked={f.role === 'admin' || f.canEdit} onChange={(canEdit) => setF({ ...f, canEdit })} />
+            <Toggle label="Peut ajouter / modifier" checked={f.role === 'admin' || f.role === 'site' || f.canEdit} onChange={(canEdit) => setF({ ...f, canEdit })} />
           </div>
         </div>
       </div>
@@ -202,13 +204,14 @@ export function AdminPage({ users }: { users: UsersStore }) {
                       >
                         <option value="user">Utilisateur</option>
                         <option value="manager">Manager</option>
+                        <option value="site">Chantier</option>
                         <option value="admin">Administrateur</option>
                       </select>
                     </div>
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex justify-center">
-                      {a.role === 'admin' ? (
+                      {a.role === 'admin' || a.role === 'site' ? (
                         <span className="text-xs text-slate-400">toujours</span>
                       ) : (
                         <button

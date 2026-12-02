@@ -423,7 +423,45 @@ export async function transferBrowserToSqlite(progress?: (done: number, total: n
   await sqlite.kvSet('transfer:last', { at: new Date().toISOString(), projects: projects.length, kv: kv.length, images: keys.length });
 }
 
-export type SaveResult = { ok: true; updated: number } | { ok: false; conflict: { value: DailyReport | null; updated: number | null; by?: string; at?: number } };
+/**
+ * Versioned access to any key, whatever the engine (cloud, local server, browser storage): what the progress entry
+ * part by part needs (core/partstore.ts). The browser-only fallback has no versions: it never reports a conflict.
+ */
+export const versionedKv = {
+  async getVersioned<T>(key: string): Promise<{ value: T | undefined; updated: number }> {
+    if (cloud) return cloud.getVersioned<T>(key);
+    if ((await storageInfo()).mode !== 'sqlite') return { value: await browser.kvGet<T>(key), updated: 0 };
+    const r = await http('GET', `kv/${enc(key)}`);
+    if (r.status === 404 || r.status === 204) return { value: undefined, updated: 0 };
+    const v = (await r.json()) as T | null;
+    return { value: v ?? undefined, updated: Number(r.headers.get('X-Updated') ?? 0) };
+  },
+  async listVersioned<T>(prefix: string): Promise<[string, T, number][]> {
+    if (cloud) return cloud.listVersioned<T>(prefix);
+    if ((await storageInfo()).mode !== 'sqlite') return (await browser.kvPrefix<T>(prefix)).map(([k, v]) => [k, v, 0] as [string, T, number]);
+    return (await getJSON<[string, T, number][]>(`kv?prefix=${enc(prefix)}&versions=1`)) ?? [];
+  },
+  async saveVersioned(key: string, value: unknown, base: number | 'new' | null): Promise<{ ok: true; updated: number } | { ok: false; conflict: unknown }> {
+    if (cloud) return cloud.saveVersioned(key, value, base);
+    if ((await storageInfo()).mode !== 'sqlite') {
+      await browser.kvSet(key, value);
+      return { ok: true, updated: 0 };
+    }
+    if (!writeAllowed) return { ok: true, updated: 0 };
+    const res = await fetch(`/api/kv/${enc(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify(value),
+      headers: { 'Content-Type': 'application/json', 'X-Client': CLIENT_ID, ...(base !== null && base !== 0 ? { 'X-Base': String(base) } : {}) },
+    });
+    if (res.status === 401) window.dispatchEvent(new Event(SESSION_LOST));
+    const data = (await res.json().catch(() => ({}))) as { updated?: number; error?: string; conflict?: boolean };
+    if (data.conflict) return { ok: false, conflict: data };
+    if (!res.ok) throw new Error(data.error || `Serveur : ${res.status}`);
+    return { ok: true, updated: data.updated ?? 0 };
+  },
+};
+
+export type SaveResult ={ ok: true; updated: number } | { ok: false; conflict: { value: DailyReport | null; updated: number | null; by?: string; at?: number } };
 
 /**
  * Changes a shared setting without overwriting someone else's change made at the same time:

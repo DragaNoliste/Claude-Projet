@@ -22,6 +22,19 @@ const keepVersion = (key, next, by) => {
   if (cur && cur.value !== next) q.histPut.run(key, cur.value, Date.now(), by);
 };
 
+const SITE_READ = /^(partprogress|partweights|partsite|partreceipt):/;
+const SITE_WRITE = /^(partsite|partreceipt):/;
+/** What a "site" account may call. Anything not listed is refused. */
+const siteAllowed = (m, kind, key, url) => {
+  if (kind === 'events') return m === 'GET';
+  if (kind === 'kv') {
+    if (m === 'GET') return key ? SITE_READ.test(key) : SITE_READ.test(url.searchParams.get('prefix') ?? '');
+    return !!key && key !== '_bulk' && SITE_WRITE.test(key) && (m === 'PUT' || m === 'DELETE');
+  }
+  if (kind === 'blobs') return !!key && key !== '_delete' && /^receipt:/.test(key) && (m === 'GET' || m === 'PUT');
+  return false;
+};
+
 export async function api(req, res, url) {
   const parts = url.pathname.split('/').slice(2).map(decodeURIComponent); // after /api/
   const [kind, key] = parts;
@@ -38,6 +51,10 @@ export async function api(req, res, url) {
 
   /** the browser tab that made a change (it ignores its own live events) */
   const client = String(req.headers['x-client'] ?? '');
+
+  // Site staff: only the parts follow-up. Reads progress, reads and writes the site columns and the receipt
+  // documents (bon de réception); nothing else (no reports, costs, tanks, photos, history, restore).
+  if (me.role === 'site' && !siteAllowed(m, kind, key, url)) return send(res, 403, { error: 'Accès réservé au suivi chantier.' });
 
   // Live updates (phase 3)
   if (kind === 'events' && m === 'GET') return subscribe(req, res, me);

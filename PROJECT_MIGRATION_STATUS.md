@@ -13,13 +13,116 @@ switch is approved. No secret (password, secret key, token) is ever written in t
 | 4. Data migration | **Done** (2026-11-29; last import to repeat before the switch) |
 | 5. Multi-user testing | **Done** (2026-11-29) |
 | 6. Cloudflare deployment | **Done** (2026-12-01): https://app.controlefab.org |
-| 7. Final validation | Next, waiting for the owner's go-ahead |
+| 7. Final validation | **Done** (2026-12-01); commit pending |
 
 ## Next exact action
 
-After the owner's go-ahead, Phase 7: automatic backup of the cloud data, final import of the work entered locally
-since the frozen copy, removal of the "essai" labels and a new deployment, full functional test, switch checklist.
-Until the switch the local application stays the working system and the team does not enter work in the cloud.
+Owner: the full functional test is done (6 of 6). Remaining: switch checklist (everyone online, local app no longer
+used, a ZIP backup copy off this PC), then commit.
+
+## Roadmap: interactive progress entry (local only, nothing applied to Supabase until deployment day)
+
+Replaces the weekly Excel progress files. Stages: 1 calculation engine, 2 storage + initial load from W48,
+3 entry screen + weekly close/compare/monthly, 4 Site role + receipt/installed/blockage + Bon de réception upload
+(DB migration written, NOT applied), 5 daily-report link modes, 6 Excel export in the workbook layout.
+
+- Stage 1 (2026-12-02): DONE. `src/core/partprogress.ts` (stage weights per project, figures per part/section/tank,
+  set stage / section shortcut, add and edit part). 23 tests pass, including a golden test against the W48 workbook:
+  1494 part lines match the workbook's own formula. 50 lines have a typed value over the formula; 12 of them disagree
+  with their own stages (workbook errors, e.g. FSA SEAL TANK r32): the app computes from the stages. Full suite
+  128 pass, 4 skipped, typecheck clean.
+- Stage 2 (2026-12-02): DONE (code + tests only, nothing stored anywhere yet). `src/core/partstore.ts`: one document per
+  tank (`partprogress:<project>:<tank>`) and one per project for the weights (`partweights:<project>`), saved with
+  versions so two people on two tanks never collide, and on the same tank both changes are kept (retry on conflict).
+  Uses the existing `documents` table: NO new table, nothing to apply to Supabase for this stage. Seeding never
+  overwrites a tank that exists. `src/features/progress/partsimport.ts` reads the W48 workbook (read only):
+  57 tanks, 2,682 part lines, 3,686 t; each tank's weight checked against its own subtotal in the file (all match
+  except Sump Tank AK, off by 373 kg in the file itself). 22 remarks listed (14 parts with no weight, 3 unreadable
+  quantities, 2 Excel errors). Tests: 38 pass (part-store, part-progress, W48 golden).
+- Stage 3 (2026-12-02): DONE locally. Avancement now has a switch "Vue d'ensemble (fichiers Excel)" (unchanged) /
+  "Saisie par pièce" (new, `src/features/progress/PartEntry.tsx`). Tabs: Saisie (tanks list, parts table, % per stage,
+  "tout…" shortcut per section, add / edit part), Semaines (close a week, list, compare any two weeks), Mois (monthly
+  total), Pondération (weights per project, total must be 100). Core: `src/core/partweeks.ts` (snapshot with the
+  weights of the week, compare, monthly = last closed week of the month minus the last one before it; a week counts in
+  the month of its Thursday). `versionedKv` in `shared/db.ts` gives the same versioned access on cloud / local server /
+  browser storage. Tests 154 pass (4 skipped as before), typecheck and production build OK. Checked in the browser
+  (browser-storage mode, 3 real W48 tanks, test data removed afterwards): cell entry, section shortcut, add part
+  (validation), close two weeks, comparison, month, invalid weights refused. Then checked on the local server
+  (SQLite mode, on an EMPTY scratch database, never the real one): file picker loads the real W48 file in the
+  browser (57 tanks, 2,682 parts, 3,686.4 t, 22 remarks = same as the Node test) and saves it through the server;
+  a cell edit survives a page reload; a save made on a stale version is answered with a conflict and overwrites
+  nothing; weights and a closed week are stored with their frozen weights; a change made by another client shows up
+  without reloading. data/annotator.db untouched. Nothing stored in Supabase; nothing committed.
+- Stage 3 follow-up (2026-12-02, user feedback): every stage except welding is now done / not done (✓ toggle = 0 or
+  100 %; `BINARY_STAGES` in `src/core/partprogress.ts`, change it there to alter which stages are partial). Welding
+  keeps a % input (assumption: a big part can be half welded). Delivery is entered in kg like the Excel column
+  "Total Weight delivered" (`setDeliveredKg`), with the % shown beside it. New "Notes" column (the Excel Notes column,
+  41 remarks loaded from W48; `setNote`, `note` on each part). Section shortcut offers only 0 / 100 % for the toggle
+  stages. Tests 158 (154 pass, 4 skipped), typecheck OK. Checked in the browser; test data and the temporary seed
+  file removed.
+- Stage 4 (2026-12-02): DONE locally (local server + browser mode), cloud side WRITTEN BUT NOT APPLIED.
+  * Core `src/core/partsite.ts`: per part, "received" (approved by a named person with a date, needs at least one
+    Bon de réception attached; one document can cover several parts), "installed" (only after received; a received
+    part that is installed cannot be un-received first) and a blockage note (author + date; empty text clears it).
+    Stored in separate documents so the site role never writes the parts: `partsite:<project>:<tank>`,
+    `partreceipt:<project>:<id>` (document description), `receipt:<project>:<id>` (the PDF / Excel file, blob store,
+    15 MB max). Same version-checked save as the rest: two people on site on the same tank both keep their changes.
+  * New role "Chantier" (`site`): server (`server/api.mjs` allow-list, `events.mjs`, `auth.mjs`) lets it read
+    partprogress / partweights / partsite / partreceipt, write only partsite / partreceipt and `receipt:` files;
+    everything else (reports, costs, photos, tanks, history, accounts, bulk restore, blob list or delete) answers 403,
+    and it only receives live events of those keys. A site account always has the modification right. Screen
+    `SitePage.tsx`: no dashboard, project choice, table of the parts with progress, columns Reçu / Posé / Blocage,
+    multi-select + "Valider la réception" dialog (pick or upload bons de réception), bon opens or downloads on click.
+    The office sees the same table in Avancement → Saisie par pièce → Chantier. Admin page can create / switch the role.
+  * Tests: 178 (174 pass, 4 skipped, 0 fail): `part-site` (rules and storage, 11), `site-role` (real server on a scratch
+    DB: allowed calls, every other call refused, live events limited, 8), cloud role mapping. Typecheck and build OK.
+    Checked in the browser on a scratch server and scratch DB (never data/annotator.db): login as a site account,
+    reception with a real file picker (wrong type refused), installed, blockage, persistence after reload, office tab.
+  * NOT DONE, for deployment day (nothing was sent to Supabase): `supabase/migrations/20261202000007_site_role.sql`
+    (role + helpers tightened so a site member is not a general reader + policies on the parts documents + private
+    "receipts" bucket) and the edge function `manage-users` accept the role, but the migration has never been run and
+    is untested on a database; `src/cloud/store.ts` still sends every blob to the photos bucket (images only), so
+    uploading a receipt in the cloud needs a small change there (route `receipt:` keys to the "receipts" bucket, skip
+    the image sniffing) plus a case added to `supabase/tests/role_rules.sql`.
+  * Assumptions to confirm: installing needs the reception first; reception needs a Bon attached; a site person can
+    take back a reception (not once installed) but nobody can delete a Bon de réception.
+- Stage 5 (2026-12-02): DONE locally. Link between the daily reports and the part progress, chosen PER PROJECT in
+  Avancement → Saisie par pièce → Rapports: Manuel (default, reports never read) / Suggestion puis confirmation /
+  Automatique. Core `src/core/partlink.ts` (document `partlink:<project>`), screen `ReportLink.tsx`.
+  * A report line moves parts when it names parts (the pieces chosen on the line), a stage (its phase, else its text,
+    same detection as before) and an avancement. Done / not done stages need the line at 100 % and the whole quantity;
+    welding takes the line % scaled by the quantity worked; delivery is never moved by reports.
+  * Safety rules: a change only RAISES a stage (never undoes manual work); only reports dated on or after a "since"
+    date (default: the day the mode is chosen, editable) count; the tank is found by its client tag or code inside the
+    equipment text (tags / codes of 4+ characters only) or by the tank chosen on the line; any doubt (unknown tank,
+    two tanks, unknown repère, repère in several sections) = the line is listed as "non reconnue" with the reason,
+    never guessed; applied or ignored suggestions are remembered (cap 4000) and never come back, even if a value is
+    later lowered by hand.
+  * Automatic = applied by the first office person who has the progress screen open (and when a report changes while
+    it is open), not at the moment a report is saved. If nobody opens Avancement, nothing is applied until someone does.
+  * Tests: 195 (191 pass, 4 skipped, 0 fail on two final runs; one earlier full run showed 3 failures that I could not
+    reproduce in two reruns, cause not identified). New `part-link` (17). Checked in the browser on a scratch server and
+    DB: default manual, suggestions from a report with 3 proposals and 2 unrecognised lines, apply 2, ignore 1, a report
+    added elsewhere appears live, automatic mode applied 1 step and did not bring the ignored one back.
+- Stage 6 (2026-12-02): DONE locally. Button "Exporter vers Excel" (Avancement → Saisie par pièce, top right, every
+  office user) writes `Suivi_Avancement_<project>_<date>.xlsx` from what is stored at that moment
+  (`src/features/progress/partsexport.ts`). Layout of the weekly workbook: a "Synthèse" sheet first (one line per tank,
+  totals, weights), then one sheet per family of tanks with rows 1-4 titles + the project's stage weights in
+  O4/Q4/S4/U4/V4/X4/Z4, row 5 family total, row 6 titles ("POS MARK N°" in E), then tank / section title rows and part
+  rows in the same columns as the original (A tank … M kg, N/O … Z stage kg + shares, AA fabrication, AB/AC delivered
+  kg and %, AD notes) with live formulas (sums, weighted shares, fabrication = Σ share × weight) that also carry
+  their result; after the notes, 5 extra columns for the site data (received by / on / Bon(s) de réception, installed,
+  blockage). The Excel IMPORT is unchanged; the export is read back by it without loss.
+  * Not kept by the application, so left empty in the export: type, material, dimensions (columns G to K). A tank with
+    no client tag gets its name as tag (needed so the importer can recognise part rows).
+  * The original W48 workbook (macros, dashboards, other sheets) is never modified: the export is a new file.
+  * Tests: 202 (198 pass, 4 skipped, 0 fail). New `part-export` (7): layout and formulas, summary, site columns,
+    round trip through the importer, and the REAL W48 file → import → export → import (same tanks, parts, kg,
+    fabrication and delivered, no remark). Checked in the browser on a scratch server: file generated with the right
+    name and type. Not opened in Excel itself (no Excel here): formulas are checked by reading them back.
+- Roadmap status: Stages 1 to 6 done locally. Nothing committed; nothing in Supabase. Deployment-day list: apply the
+  site-role migration and the store change for receipts (Stage 4), back up first, explicit approval, then load the
+  parts into the cloud (seed does not overwrite existing tanks).
 
 ## Phase 4: progress
 
@@ -80,6 +183,46 @@ Until the switch the local application stays the working system and the team doe
       refused on all tables and photos, the user function refuses calls without sign-in, no secret key in the online
       files.
 - [x] Owner signed in at `app.controlefab.org` and saw the data (2026-12-01, reported)
+
+## Phase 7: progress
+
+- [x] Cloud backup tools written (`scripts/backup-core.mjs`, `cloud-backup.mjs`): `npm run backup:cloud | backup:check
+      | backup:restore`; `Sauvegarde-cloud.bat` (now), `Installer-sauvegarde-cloud.bat` (daily 12:30 on this PC),
+      `Retirer-sauvegarde-cloud.bat`. Copies in `Sauvegardes\cloud` (14 latest and one per month for 6 months; images
+      stored once; only new images are downloaded). Restore only puts back missing items; accounts and passwords are not
+      restored (the list of accounts is recorded). Tested with a simulated cloud (108 tests: 104 pass, 4 skipped).
+- [x] First real backup (2026-12-01, approved by the owner): `2026-12-01_143227`, 197 MB; 24 reports, 11 projects,
+      20 documents, 1,485 images; check: complete and readable; restore dry run: nothing missing. The first try stopped
+      on "Too many connections issued to the database" (free plan): requests are now retried (109 tests).
+- [x] The owner confirmed (2026-12-01) that the cloud report `khalid:2026-11-30` (16 lines, 18 photos) is **real
+      work**. No local report or image changed since the frozen copy, so no further import is needed. **From now on the
+      cloud holds the newest data**: work should be entered there only, and nothing in the cloud may be overwritten
+      from the local database.
+- Known issue: the application itself does not yet retry an image download refused by a busy server
+- [x] Daily task installed by the owner (2026-12-01); checked: runs daily 12:30, catches up if missed, a test run
+      ended with result 0
+- [x] New version prepared: "essai" labels removed, the application opens directly after sign-in (the access summary
+      page is gone), an image download refused by a busy server is retried. 109 tests (105 pass, 4 skipped), sign-in
+      screen of the build displayed. The signed-in opening is not yet tested.
+- [x] Owner deployed `dist-cloud` and confirmed it works (2026-12-01)
+- [x] Dedicated secret key `backup` saved in `.env.backup.local` (`Enregistrer-cle-sauvegarde.bat`); backup
+      `2026-12-01_161138` taken with that key only, complete and readable
+- [x] `.env.migration.local` deleted (approved by the owner, 2026-12-01); scheduled backup and restore dry run work
+      with the backup key. `npm run migrate:*` and `test:cloud` would need that file again. The `default` secret key
+      must never be deleted (used by `manage-users`).
+- [ ] Owner may delete a separate old migration key in Supabase
+- [ ] Full functional test online, by the owner (test report dated 2000-01-03, deleted at the end):
+  - [x] 1. Daily report: create, activity, photo, save, reload, Excel of the day (reported passed)
+  - [x] 2. Week, month, hours, weight and settings views; weekly Excel; Excel report import preview (reported passed)
+  - [x] 3. Photo annotation: open a project, preview, ZIP export; delete the test report (reported passed)
+  - [x] 4. Avancement (follow-up files), Réservoirs, Pilotage (reported passed)
+  - [x] 5. Historique, administration, password, ZIP backup download (reported passed; a ZIP copy off this PC not yet
+        confirmed)
+  - [x] 6. A colleague signs in on another device (viewer or editor rights, live update) (reported passed)
+  - [x] 2000 test reports deleted and a ZIP backup copy kept off this PC (reported, 2026-12-01)
+- [x] Switch checklist (2026-12-01): everyone online (reported); backup copy off this PC (reported); local app retired:
+      not running, its Windows startup file moved (not deleted) to `Sauvegardes\ancienne-application-locale`, local
+      database `data/annotator.db` kept untouched as a read-only archive (last changed 2026-11-29)
 
 ## Tests
 

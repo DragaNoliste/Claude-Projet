@@ -13,7 +13,7 @@ const SMALL = 10 * 1024;
 
 const SESSION_DAYS = 30;
 const COOKIE = 'ipa_session';
-const ROLES = ['admin', 'manager', 'user'];
+const ROLES = ['admin', 'manager', 'user', 'site'];
 const hashPassword = (password, salt = crypto.randomBytes(16).toString('hex')) => ({ salt, hash: crypto.scryptSync(password, salt, 64).toString('hex') });
 const checkPassword = (password, acc) => {
   const h = Buffer.from(crypto.scryptSync(password, acc.salt, 64).toString('hex'));
@@ -25,7 +25,7 @@ const publicAccount = (a) => ({
   username: a.username,
   name: a.name,
   role: a.role,
-  canEdit: a.role === 'admin' || !!a.can_edit,
+  canEdit: a.role === 'admin' || a.role === 'site' || !!a.can_edit,
   profile: a.profile || null,
   active: !!a.active,
   created: a.created,
@@ -142,7 +142,7 @@ export async function accounts(req, res, me, id) {
     if (!validPassword(b?.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const { salt, hash } = hashPassword(b.password);
     const nid = crypto.randomUUID();
-    q.accInsert.run(nid, username, cleanUser(b.name) || username.toUpperCase(), role, role === 'admin' || b.canEdit ? 1 : 0, b.profile || null, salt, hash, Date.now());
+    q.accInsert.run(nid, username, cleanUser(b.name) || username.toUpperCase(), role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, b.profile || null, salt, hash, Date.now());
     return send(res, 200, publicAccount(q.accById.get(nid)));
   }
 
@@ -155,7 +155,7 @@ export async function accounts(req, res, me, id) {
     if (lastAdmin && (role !== 'admin' || !active)) return refuse(res, { error: 'Il faut garder au moins un administrateur actif.' });
     if (b.password && !validPassword(b.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const profile = 'profile' in b ? b.profile || null : acc.profile;
-    q.accUpdate.run(cleanUser(b.name) || acc.name, role, role === 'admin' || b.canEdit ? 1 : 0, profile, active ? 1 : 0, acc.id);
+    q.accUpdate.run(cleanUser(b.name) || acc.name, role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, profile, active ? 1 : 0, acc.id);
     if (b.password) {
       const { salt, hash } = hashPassword(b.password);
       q.accPassword.run(salt, hash, acc.id);

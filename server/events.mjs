@@ -11,6 +11,7 @@ const clients = new Set();
 
 /** A "user" account with a space only receives the changes of that space (and the shared reference data). */
 const visible = (c, e) => {
+  if (c.site) return /^(partprogress|partweights|partsite|partreceipt):/.test(e.key); // site staff: only the parts follow-up
   if (!c.space) return true;
   const m = /^(report|reportSettings|lastProjectId):([^:]+)/.exec(e.key);
   if (m) return m[2] === c.space;
@@ -21,7 +22,7 @@ const visible = (c, e) => {
 export function subscribe(req, res, me) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.write(`retry: 3000\n\n`);
-  const c = { res, space: me.role === 'user' && me.profile ? me.profile : null };
+  const c = { res, space: me.role === 'user' && me.profile ? me.profile : null, site: me.role === 'site' };
   clients.add(c);
   const ping = setInterval(() => res.write(`: ping\n\n`), 25000);
   req.on('close', () => {

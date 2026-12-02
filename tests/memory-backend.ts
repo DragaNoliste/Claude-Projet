@@ -16,6 +16,7 @@ export function memory() {
     files: ['workspace_id', 'key'],
     tank_links: ['workspace_id', 'kind', 'key'],
     audit_log: ['id'],
+    workspaces: ['id'],
     document_history: ['id'],
   };
   let clock = 1000;

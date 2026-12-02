@@ -6,6 +6,7 @@ import { LoginScreen } from './features/account/LoginScreen';
 import { BrandMark } from './shared/Brand';
 import { toast, Toaster } from './shared/ui';
 import { startLive, stopLive } from './shared/live';
+import { SitePage } from './features/progress/SitePage';
 
 type Phase = { kind: 'loading' } | { kind: 'local' } | { kind: 'login'; status: AuthStatus } | { kind: 'app'; user: Account };
 
@@ -82,7 +83,7 @@ export function Root() {
     );
   return (
     <AuthContext.Provider value={ctx}>
-      <App key={user?.id ?? 'local'} />
+      {user?.role === 'site' ? <SitePage /> : <App key={user?.id ?? 'local'} />}
     </AuthContext.Provider>
   );
 }

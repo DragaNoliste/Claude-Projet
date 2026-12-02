@@ -4,7 +4,8 @@
  */
 import { createContext, useContext } from 'react';
 
-export type Role = 'admin' | 'manager' | 'user';
+/** `site`: people on the construction site; they only see the parts of a project and fill the site columns. */
+export type Role = 'admin' | 'manager' | 'user' | 'site';
 export interface Account {
   id: string;
   username: string;
@@ -24,7 +25,7 @@ export interface AuthStatus {
   user: Account | null;
 }
 
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Administrateur', manager: 'Manager', user: 'Utilisateur' };
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Administrateur', manager: 'Manager', user: 'Utilisateur', site: 'Chantier' };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/${path}`, {

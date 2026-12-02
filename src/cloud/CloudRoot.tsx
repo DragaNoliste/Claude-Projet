@@ -1,9 +1,10 @@
 /**
- * Cloud version, under construction (migration phase 3): sign-in, access page, then the application on the
- * cloud storage. Pages that still need the local server are hidden (AuthState.cloud).
+ * Online version: sign-in, then the application on the cloud storage. What only exists with the local server is
+ * hidden or adapted (AuthState.cloud).
  */
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import App from '../App';
+import { SitePage } from '../features/progress/SitePage';
 import { AuthContext, setAccountsApi, setPasswordChange, type AuthState } from '../features/account/auth';
 import { createCloudAccounts } from './accounts';
 import { setPerformanceSource } from '../features/performance/api';
@@ -19,16 +20,16 @@ import { setCloudEngine, SESSION_LOST } from '../shared/db';
 import { Button, Field, Icon, inputCls, toast } from '../shared/ui';
 import { supabaseBackend } from './backend';
 import { configError, supabase } from './client';
-import { CLOUD_ROLE_LABEL } from './roles';
 import { changePassword, loadSession, manageUsers, signIn, signOut, type CloudSession } from './session';
 import { createCloudStore } from './store';
 
-type Phase = { kind: 'loading' } | { kind: 'login' } | { kind: 'in'; session: CloudSession } | { kind: 'app'; session: CloudSession; listen: () => () => void } | { kind: 'error'; message: string };
+type Phase = { kind: 'loading' } | { kind: 'login' } | { kind: 'app'; session: CloudSession; listen: () => () => void } | { kind: 'error'; message: string };
 
 /** Points the application's storage to the cloud, for this signed-in person. */
-function connectStorage({ account, membership }: CloudSession) {
-  if (account.profile) localStorage.setItem('ipa-current-user', account.profile);
-  localStorage.removeItem('ipa-mode');
+function connectStorage({ account, membership }: CloudSession, fresh: boolean) {
+  // at sign-in, the account's space and the first page open; a reload keeps what was on screen
+  if (account.profile && (fresh || !localStorage.getItem('ipa-current-user'))) localStorage.setItem('ipa-current-user', account.profile);
+  if (fresh) localStorage.removeItem('ipa-mode');
   const echo = createEcho();
   const backend = echo.track(supabaseBackend(supabase!));
   const store = createCloudStore(backend, {
@@ -39,7 +40,7 @@ function connectStorage({ account, membership }: CloudSession) {
     space: () => account.profile ?? localStorage.getItem('ipa-current-user'),
   });
   setCloudEngine(store);
-  const figures = createCloudFigures(store, backend, { workspace: membership.workspace_id, role: account.role, space: account.profile });
+  const figures = createCloudFigures(store, backend, { workspace: membership.workspace_id, role: account.role === 'site' ? 'user' : account.role, space: account.profile });
   setTanksApi(figures.tanks);
   setPerformanceSource(figures.performance);
   setHistoryApi(createCloudHistory(store, backend, { workspace: membership.workspace_id, user: account.id, name: account.name }));
@@ -85,7 +86,7 @@ function CloudApp({ session, listen, onLogout }: { session: CloudSession; listen
     return { user, cloud: true, canEdit: user.canEdit, isAdmin: user.role === 'admin', isManager: user.role === 'admin' || user.role === 'manager', logout: onLogout };
   }, [session, onLogout]);
 
-  // while the cloud version is being built, show what the database refuses instead of failing silently
+  // show what the database refuses (or a lost connection) instead of failing silently
   useEffect(() => {
     const failed = (e: PromiseRejectionEvent) => toast((e.reason as Error)?.message || 'Erreur inattendue.', 'error');
     window.addEventListener('unhandledrejection', failed);
@@ -94,8 +95,7 @@ function CloudApp({ session, listen, onLogout }: { session: CloudSession; listen
 
   return (
     <AuthContext.Provider value={ctx}>
-      <App key={session.account.id} />
-      <p className="pointer-events-none fixed bottom-2 right-2 z-50 rounded bg-sky-600 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-lg">Cloud · essai</p>
+      {session.account.role === 'site' ? <SitePage /> : <App key={session.account.id} />}
     </AuthContext.Provider>
   );
 }
@@ -110,12 +110,12 @@ function Card({ children }: { children: ReactNode }) {
             <BrandMark className="h-12 w-12 rounded-lg shadow-lg" />
             <div className="leading-tight">
               <p className="text-[15px] font-extrabold uppercase tracking-[0.16em] text-white">Controle Production</p>
-              <p className="mt-0.5 text-xs text-steel">Version cloud · en préparation</p>
+              <p className="mt-0.5 text-xs text-steel">Rapports d’avancement · Photos de chantier</p>
             </div>
           </div>
           {children}
         </div>
-        <p className="border-t border-navy-800 px-7 py-3 text-center text-[11px] text-slate-500">Accès réservé · version d’essai</p>
+        <p className="border-t border-navy-800 px-7 py-3 text-center text-[11px] text-slate-500">Accès réservé</p>
       </div>
     </div>
   );
@@ -181,11 +181,12 @@ function Login({ onDone }: { onDone: () => void }) {
 export function CloudRoot() {
   const [phase, setPhase] = useState<Phase>(configError ? { kind: 'error', message: configError } : { kind: 'loading' });
 
-  const check = useCallback(async () => {
+  /** `fresh`: the person has just typed their password */
+  const check = useCallback(async (fresh = false) => {
     if (configError) return;
     try {
       const session = await loadSession();
-      setPhase(session ? { kind: 'in', session } : { kind: 'login' });
+      setPhase(session ? { kind: 'app', session, listen: connectStorage(session, fresh) } : { kind: 'login' });
     } catch (e) {
       setPhase({ kind: 'error', message: (e as Error).message });
     }
@@ -219,7 +220,7 @@ export function CloudRoot() {
   if (phase.kind === 'login')
     return (
       <Card>
-        <Login onDone={() => void check()} />
+        <Login onDone={() => void check(true)} />
       </Card>
     );
   if (phase.kind === 'error')
@@ -229,7 +230,7 @@ export function CloudRoot() {
           <Alert>{phase.message}</Alert>
           {!configError && (
             <div className="flex gap-2">
-              <Button variant="primary" onClick={() => void check()}>
+              <Button variant="primary" onClick={() => void check(true)}>
                 Réessayer
               </Button>
               <Button onClick={leave}>Se déconnecter</Button>
@@ -239,41 +240,5 @@ export function CloudRoot() {
       </Card>
     );
 
-  if (phase.kind === 'app') return <CloudApp session={phase.session} listen={phase.listen} onLogout={leave} />;
-
-  const { account, membership, workspace, spaces } = phase.session;
-  const open = () => {
-    const listen = connectStorage(phase.session);
-    setPhase({ kind: 'app', session: phase.session, listen });
-  };
-  const rows: [string, string][] = [
-    ['Compte', account.name],
-    ['Espace de travail', workspace],
-    ['Rôle', CLOUD_ROLE_LABEL[membership.role]],
-    ['Modification', account.canEdit ? 'Autorisée' : 'Lecture seule'],
-    ['Coûts et historique', membership.role === 'admin' || membership.sees_costs ? 'Visibles' : 'Masqués'],
-    ['Espaces visibles', spaces.map((s) => s.name).join(', ') || 'aucun'],
-  ];
-  return (
-    <Card>
-      <div className="space-y-4">
-        <h1 className="text-lg font-bold text-white">Connexion réussie</h1>
-        <dl className="divide-y divide-navy-800 rounded-md border border-navy-700 text-sm">
-          {rows.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-4 px-3 py-2">
-              <dt className="text-slate-400">{label}</dt>
-              <dd className="text-right font-medium text-white">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="text-sm text-slate-400">Version d’essai : continuez à saisir votre travail dans l’application locale jusqu’à la bascule.</p>
-        <Button variant="primary" onClick={open} className="h-10 w-full justify-center text-sm">
-          Ouvrir l’application (essai)
-        </Button>
-        <Button onClick={leave} className="h-10 w-full justify-center text-sm">
-          Se déconnecter
-        </Button>
-      </div>
-    </Card>
-  );
+  return <CloudApp session={phase.session} listen={phase.listen} onLogout={leave} />;
 }

@@ -10,7 +10,9 @@
  *   manpower.ts    effectif (staffing) and man-hours
  *   weight.ts      weight of the repères, weight worked per day
  *   progress.ts    fabrication stages, tank status, weighted progress
- *   tanks.ts       one identity per tank shared by every module, activity per tank, reports vs Excel
+ *   partprogress.ts progress entered part by part: stage weights per project, figures, add / edit parts
+ *   partstore.ts   storage of that progress: one document per tank, weights per project, safe concurrent saves
+ *   tanks.ts      one identity per tank shared by every module, activity per tank, reports vs Excel
  *   merge.ts       merging two versions of a report saved at the same time, summary of the changes
  *   planning.ts    planned vs actual progress, forecast from the pace of the weekly files
  *   costs.ts       labour cost from the hours and the rates per trade
@@ -28,3 +30,8 @@ export * from './performance.ts';
 export * from './monthly.ts';
 export * from './figures.ts';
 export * from './history.ts';
+export * from './partprogress.ts';
+export * from './partstore.ts';
+export * from './partweeks.ts';
+export * from './partsite.ts';
+export * from './partlink.ts';
