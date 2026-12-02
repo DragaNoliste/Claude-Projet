@@ -111,3 +111,37 @@ describe('comparison and month', () => {
     near(m[1].fabricatedKg!, 100 * (0.6 - 0.2) * 0.45);
   });
 });
+
+describe('manager dashboard figures', () => {
+  const snap = (week: string, fab: number, del: number, weights = core.DEFAULT_STAGE_WEIGHTS): core.WeekSnapshot => ({
+    v: 1,
+    project: 'P',
+    week,
+    closedAt: '2026-01-01T00:00:00.000Z',
+    closedBy: 'x',
+    weights,
+    tanks: [],
+    total: { parts: 1, kg: 1000, fabrication: fab, delivered: del, fabricatedKg: fab * 1000, deliveredKg: del * 1000, stages: { cutting: fab, bevelling: fab, bending: fab, assembly: fab, welding: fab, ndt: fab, painting: fab } } as core.WeekSnapshot['total'],
+  });
+  test('weeklySeries: first week has no gain, later ones do, a weight change is flagged', () => {
+    const s = core.weeklySeries([snap('2026-W03', 0.4, 0.1), snap('2026-W01', 0.2, 0), snap('2026-W02', 0.3, 0.05, { ...core.DEFAULT_STAGE_WEIGHTS, welding: 40, ndt: 10 })]);
+    assert.deepEqual(s.map((p) => p.week), ['2026-W01', '2026-W02', '2026-W03']);
+    assert.equal(s[0].gain, null);
+    assert.ok(Math.abs((s[1].gain as number) - 0.1) < 1e-9);
+    assert.equal(s[1].comparable, false);
+    assert.equal(s[2].comparable, false);
+  });
+  test('stageRows: share and change since the previous week', () => {
+    const rows = core.stageRows(snap('2026-W02', 0.5, 0), snap('2026-W01', 0.3, 0));
+    assert.ok(Math.abs((rows[0].gain as number) - 0.2) < 1e-9);
+    assert.equal(core.stageRows(snap('2026-W02', 0.5, 0), null)[0].gain, null);
+  });
+  test('paceForecast: average of the last months, nothing when there is no pace or it is finished', () => {
+    const m = (fabrication: number | null) => ({ fabrication }) as core.MonthProgress;
+    const f = core.paceForecast([m(null), m(0.1), m(0.2)], 0.7);
+    assert.ok(Math.abs((f.perMonth as number) - 0.15) < 1e-9);
+    assert.ok(Math.abs((f.monthsLeft as number) - 2) < 1e-9);
+    assert.equal(core.paceForecast([m(null)], 0.2).perMonth, null);
+    assert.equal(core.paceForecast([m(0.1)], 1).monthsLeft, null);
+  });
+});

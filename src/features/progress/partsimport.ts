@@ -17,7 +17,7 @@
 import { STAGES, clamp01, type StageKey, type TankPartsDoc } from '../../core/index.ts';
 
 const STAGE_COLS: Record<StageKey, number> = { cutting: 15, bevelling: 17, bending: 19, assembly: 21, welding: 22, ndt: 24, painting: 26 };
-const COL = { name: 1, tag: 2, drawing: 3, section: 4, rep: 5, des: 6, qty: 12, kg: 13, deliveredKg: 28, note: 30 };
+const COL = { name: 1, tag: 2, drawing: 3, section: 4, rep: 5, des: 6, type: 7, material: 8, qty: 12, kg: 13, deliveredKg: 28, note: 30 };
 const LAST_ROW = 3000; // two sheets of the real file declare a million empty rows
 
 export interface PartsIssue {
@@ -140,9 +140,13 @@ export async function readPartsWorkbook(bytes: ArrayBuffer | Uint8Array, project
         }),
       ) as Record<StageKey, number>;
       const note = str(row.getCell(COL.note).value);
+      // traceability columns of the line: Tag N° (B), shop drawing N° (C), TYPE (G), MAT (H); a tag that only repeats the tank name is no tag
+      const lineTag = tag && tag !== d.code ? tag : '';
+      const ident = { tag: lineTag, drawing: str(row.getCell(COL.drawing).value), type: str(row.getCell(COL.type).value), material: str(row.getCell(COL.material).value) };
       d.parts.push({
         id: `r${d.parts.length + 1}`,
         ...(note ? { note } : {}),
+        ...Object.fromEntries(Object.entries(ident).filter(([, v]) => v)),
         rep,
         des: str(row.getCell(COL.des).value),
         section: str(row.getCell(COL.section).value) || '—',

@@ -15,7 +15,7 @@
  *
  * Not kept by the application, hence left empty: type, material and dimensions (columns G to K).
  */
-import { STAGES, figuresOf, partFabrication, siteFigures, type PartLine, type ReceiptDoc, type SiteDoc, type StageKey, type StageWeights, type TankPartsDoc } from '../../core/index.ts';
+import { STAGES, figuresOf, kindLabel, partFabrication, siteFigures, type PartLine, type ReceiptDoc, type SiteDoc, type StageKey, type StageWeights, type TankPartsDoc } from '../../core/index.ts';
 
 export interface ExportInput {
   project: string;
@@ -27,10 +27,12 @@ export interface ExportInput {
   /** shown in the title row */
   now?: Date;
   weekLabel?: string;
+  /** who produced the file (traceability line of the summary sheet) */
+  by?: string;
 }
 
 /** column numbers */
-const C = { name: 1, tag: 2, drawing: 3, section: 4, rep: 5, des: 6, qty: 12, kg: 13, fab: 27, delKg: 28, delPct: 29, note: 30, recBy: 31, recOn: 32, recDocs: 33, instOn: 34, block: 35 };
+const C = { name: 1, tag: 2, drawing: 3, section: 4, rep: 5, des: 6, type: 7, material: 8, qty: 12, kg: 13, fab: 27, delKg: 28, delPct: 29, note: 30, recBy: 31, recOn: 32, recDocs: 33, instOn: 34, block: 35, upd: 36 };
 /** stage columns: kg done (not for welding) and share */
 const SC: Record<StageKey, { kg?: number; share: number }> = {
   cutting: { kg: 14, share: 15 },
@@ -87,7 +89,7 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
   const now = input.now ?? new Date();
   wb.created = now;
   const { weights, project } = input;
-  const receiptName = new Map((input.receipts ?? []).map((r) => [r.id, r.name]));
+  const receiptName = new Map((input.receipts ?? []).map((r) => [r.id, `${kindLabel(r)} : ${r.name}`]));
 
   // ------------------------------------------------------------ summary sheet
   const sum = wb.addWorksheet('Synthèse');
@@ -125,6 +127,21 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
   sum.addRow([]);
   sum.addRow(['Pondération des étapes (projet)']).font = { bold: true };
   for (const s of STAGES) sum.addRow([s.label, weights[s.key] / 100]).getCell(2).numFmt = '0%';
+  sum.addRow([]);
+  sum.addRow(['Traçabilité']).font = { bold: true };
+  sum.addRow([`Établi par : ${input.by || 'non précisé'} · le ${now.toLocaleDateString('fr-FR')}`]);
+  sum.addRow(['Chaque pièce porte la dernière modification (qui, quand) ; les documents de réception remplacés ou retirés restent dans l’historique.']);
+  sum.addRow([]);
+  sum.addRow(['Référentiels de management (indicatifs)']).font = { bold: true };
+  for (const t of [
+    'ISO 9001 §8.5.2 — identification et traçabilité',
+    'EN 1090-2 — exécution des structures (préparation, assemblage, soudage, traitement de surface)',
+    'EN ISO 3834 — exigences de qualité en soudage',
+    'EN ISO 17635 — contrôle non destructif des soudures',
+    'EN ISO 12944 — protection contre la corrosion par peinture',
+    'EN 10204 type 3.1 — certificat matière',
+  ])
+    sum.addRow([t]);
   [24, 28, 14, 9, 11, 11, 11, 17, 11, 15].forEach((w, i) => (sum.getColumn(i + 1).width = w));
   sum.eachRow((r, n) => {
     if (n >= 5) {
@@ -155,7 +172,7 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
     ws.getCell(2, C.kg).value = 'Total Weight';
     ws.getCell(2, C.note).value = 'Notes';
     ws.getCell(2, C.recBy).value = 'Chantier (application)';
-    ws.mergeCells(2, C.recBy, 2, C.block);
+    ws.mergeCells(2, C.recBy, 2, C.upd);
     for (const s of STAGES) {
       const c = ws.getCell(4, SC[s.key].share);
       c.value = weights[s.key] / 100;
@@ -164,7 +181,7 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
     ws.getCell(4, C.fab).value = { formula: `SUM(${SHARE_COLS.map((c) => addr(c, 4)).join(',')})`, result: STAGES.reduce((a, s) => a + weights[s.key] / 100, 0) };
     ws.getCell(4, C.fab).numFmt = '0%';
     for (let r = 2; r <= 3; r++)
-      for (let c = 1; c <= C.block; c++) {
+      for (let c = 1; c <= C.upd; c++) {
         const cell = ws.getCell(r, c);
         cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
@@ -184,8 +201,8 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
     ws.getCell(6, C.delKg).value = 'kg';
     ws.getCell(6, C.delPct).value = '%';
     ws.getCell(6, C.note).value = 'Notes';
-    ['Reçu — validé par', 'Reçu le', 'Bon(s) de réception', 'Posé le', 'Blocage'].forEach((t, i) => (ws.getCell(6, C.recBy + i).value = t));
-    for (let c = 1; c <= C.block; c++) {
+    ['Reçu — validé par', 'Reçu le', 'Document(s) de réception (type : fichier)', 'Posé le', 'Blocage', 'Dernière modification (qui · quand)'].forEach((t, i) => (ws.getCell(6, C.recBy + i).value = t));
+    for (let c = 1; c <= C.upd; c++) {
       const cell = ws.getCell(6, c);
       cell.font = { bold: true };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBFCBE4' } };
@@ -221,7 +238,7 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
       for (let c = 13; c <= C.delPct; c++) ws.getCell(row, c).numFmt = c === C.kg || c === C.delKg || STAGES.some((s) => SC[s.key].kg === c) ? '#,##0.0' : '0.0%';
     };
     const style = (row: number, level: number) => {
-      for (let c = 1; c <= C.block; c++) {
+      for (let c = 1; c <= C.upd; c++) {
         const cell = ws.getCell(row, c);
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TITLE_FILL[level] } };
         cell.font = { bold: true };
@@ -258,8 +275,10 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
         for (const p of sec.parts) {
           const r = row++;
           ws.getCell(r, C.name).value = t.code;
-          ws.getCell(r, C.tag).value = t.clientTag || t.code;
-          ws.getCell(r, C.drawing).value = t.drawing;
+          ws.getCell(r, C.tag).value = p.tag || t.clientTag || t.code;
+          ws.getCell(r, C.drawing).value = p.drawing || t.drawing;
+          ws.getCell(r, C.type).value = p.type ?? '';
+          ws.getCell(r, C.material).value = p.material ?? '';
           ws.getCell(r, C.section).value = p.section;
           ws.getCell(r, C.rep).value = p.rep;
           ws.getCell(r, C.des).value = p.des;
@@ -292,7 +311,11 @@ export async function buildPartsWorkbook(input: ExportInput): Promise<Uint8Array
             ws.getCell(r, C.recOn).value = day(e.received.at);
             ws.getCell(r, C.recDocs).value = e.received.docs.map((d) => receiptName.get(d) ?? d).join(', ');
           }
-          if (e?.installed) ws.getCell(r, C.instOn).value = `${day(e.installed.at)} (${e.installed.by})`;
+          if (e?.installed) {
+            const ch = e.installed.changes ?? [];
+            ws.getCell(r, C.instOn).value = `${day(e.installed.at)} (${e.installed.by})${ch.length ? ` · date corrigée ${ch.length} fois, dernière par ${ch[ch.length - 1].by}` : ''}`;
+          }
+          if (p.upd) ws.getCell(r, C.upd).value = `${p.upd.by} · ${day(p.upd.at)}`;
           if (e?.blocked) ws.getCell(r, C.block).value = `${e.blocked.text} — ${e.blocked.by}, ${day(e.blocked.at)}`;
         }
         aggregate(secRow, sec.parts, { range: [first, row - 1] });

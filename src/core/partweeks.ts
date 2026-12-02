@@ -153,6 +153,74 @@ export function compareWeeks(from: WeekSnapshot, to: WeekSnapshot): WeekComparis
   };
 }
 
+// ------------------------------------------------------------------ series for the manager charts
+export interface WeekPoint {
+  week: string;
+  fabrication: number;
+  delivered: number;
+  kg: number;
+  /** progress of the week in points of share, null for the first closed week (nothing to compare to) */
+  gain: number | null;
+  gainKg: number | null;
+  /** false when the stage weights changed since the previous week: the gain mixes progress and re-weighting */
+  comparable: boolean;
+}
+
+/** One point per closed week, oldest first, with the gain over the previous closed week. */
+export function weeklySeries(snapshots: readonly WeekSnapshot[]): WeekPoint[] {
+  const sorted = [...snapshots].sort((a, b) => a.week.localeCompare(b.week));
+  return sorted.map((s, i) => {
+    const prev = i ? sorted[i - 1] : null;
+    return {
+      week: s.week,
+      fabrication: s.total.fabrication,
+      delivered: s.total.delivered,
+      kg: s.total.kg,
+      gain: prev ? s.total.fabrication - prev.total.fabrication : null,
+      gainKg: prev ? s.total.fabricatedKg - prev.total.fabricatedKg : null,
+      comparable: !prev || JSON.stringify(prev.weights) === JSON.stringify(s.weights),
+    };
+  });
+}
+
+export interface StageRow {
+  key: string;
+  /** share of the total weight that went through the stage, 0..1 (null when no weight) */
+  share: number | null;
+  /** change since the earlier week, in points (null when there is no earlier week) */
+  gain: number | null;
+}
+
+/** Share per operation at the latest closed week and its change over the previous one. */
+export function stageRows(latest: WeekSnapshot, previous: WeekSnapshot | null): StageRow[] {
+  return Object.keys(latest.total.stages).map((key) => {
+    const share = latest.total.stages[key as keyof typeof latest.total.stages];
+    const before = previous?.total.stages[key as keyof typeof latest.total.stages] ?? null;
+    return { key, share, gain: previous && share !== null && before !== null ? share - before : null };
+  });
+}
+
+export interface PaceForecast {
+  /** mean progress per month over the months that have a starting point, in points of share (null: not enough data) */
+  perMonth: number | null;
+  /** months still needed at that pace to finish fabrication (null: no pace, or already finished) */
+  monthsLeft: number | null;
+  /** the average is over this many months */
+  basedOn: number;
+}
+
+/**
+ * A simple pace estimate for the manager: remaining fabrication ÷ average monthly progress. An indication, not a
+ * commitment: it assumes the pace of the closed months continues.
+ */
+export function paceForecast(months: readonly MonthProgress[], fabrication: number, last = 3): PaceForecast {
+  const used = months.filter((m) => m.fabrication !== null && m.fabrication > 0).slice(-last);
+  if (!used.length) return { perMonth: null, monthsLeft: null, basedOn: 0 };
+  const perMonth = used.reduce((s, m) => s + (m.fabrication as number), 0) / used.length;
+  const left = 1 - fabrication;
+  return { perMonth, monthsLeft: left <= 1e-9 ? null : left / perMonth, basedOn: used.length };
+}
+
 // ------------------------------------------------------------------ month
 export interface MonthProgress {
   /** "2026-11" */

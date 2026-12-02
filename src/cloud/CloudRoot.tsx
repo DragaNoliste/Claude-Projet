@@ -83,7 +83,7 @@ function CloudApp({ session, listen, onLogout }: { session: CloudSession; listen
   useEffect(() => listen(), [listen]);
   const ctx = useMemo<AuthState>(() => {
     const user = session.account;
-    return { user, cloud: true, canEdit: user.canEdit, isAdmin: user.role === 'admin', isManager: user.role === 'admin' || user.role === 'manager', logout: onLogout };
+    return { user, cloud: true, canEdit: user.canEdit, canParts: user.role === 'admin', isAdmin: user.role === 'admin', isManager: user.role === 'admin' || user.role === 'manager', logout: onLogout };
   }, [session, onLogout]);
 
   // show what the database refuses (or a lost connection) instead of failing silently

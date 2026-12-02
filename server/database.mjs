@@ -74,6 +74,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS audit_key ON audit_log (key, at);
   CREATE INDEX IF NOT EXISTS audit_at ON audit_log (at);
 `);
+
+// v2.12 (progress by part), additive only: may this account create, edit and delete parts (the administrator always may).
+if (!db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'can_parts')) db.exec('ALTER TABLE accounts ADD COLUMN can_parts INTEGER NOT NULL DEFAULT 0');
+
 export const q = {
   projList: db.prepare('SELECT data FROM projects ORDER BY updated DESC'),
   projGet: db.prepare('SELECT data FROM projects WHERE id = ?'),
@@ -89,11 +93,11 @@ export const q = {
   blobDel: db.prepare('DELETE FROM blobs WHERE key = ?'),
   blobKeys: db.prepare('SELECT key, type, size FROM blobs ORDER BY key'),
   accCount: db.prepare('SELECT count(*) AS n FROM accounts'),
-  accList: db.prepare("SELECT id, username, name, role, can_edit, profile, active, created, last_login FROM accounts ORDER BY role = 'admin' DESC, name"),
+  accList: db.prepare("SELECT id, username, name, role, can_edit, can_parts, profile, active, created, last_login FROM accounts ORDER BY role = 'admin' DESC, name"),
   accById: db.prepare('SELECT * FROM accounts WHERE id = ?'),
   accByName: db.prepare('SELECT * FROM accounts WHERE username = ?'),
-  accInsert: db.prepare('INSERT INTO accounts (id, username, name, role, can_edit, profile, salt, hash, active, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'),
-  accUpdate: db.prepare('UPDATE accounts SET name = ?, role = ?, can_edit = ?, profile = ?, active = ? WHERE id = ?'),
+  accInsert: db.prepare('INSERT INTO accounts (id, username, name, role, can_edit, can_parts, profile, salt, hash, active, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'),
+  accUpdate: db.prepare('UPDATE accounts SET name = ?, role = ?, can_edit = ?, can_parts = ?, profile = ?, active = ? WHERE id = ?'),
   accPassword: db.prepare('UPDATE accounts SET salt = ?, hash = ? WHERE id = ?'),
   accLogin: db.prepare('UPDATE accounts SET last_login = ? WHERE id = ?'),
   accDelete: db.prepare('DELETE FROM accounts WHERE id = ?'),

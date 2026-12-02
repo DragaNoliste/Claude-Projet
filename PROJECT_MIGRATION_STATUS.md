@@ -120,7 +120,90 @@ Replaces the weekly Excel progress files. Stages: 1 calculation engine, 2 storag
     round trip through the importer, and the REAL W48 file → import → export → import (same tanks, parts, kg,
     fabrication and delivered, no remark). Checked in the browser on a scratch server: file generated with the right
     name and type. Not opened in Excel itself (no Excel here): formulas are checked by reading them back.
-- Roadmap status: Stages 1 to 6 done locally. Nothing committed; nothing in Supabase. Deployment-day list: apply the
+- Stage 7 (2026-12-02): DONE locally (first part of the second change batch: A = part identity and entry screen).
+  * Each part now has Tag N°, Shop drawing N°, Type and Material (optional fields of `PartLine`). Imported from columns
+    B, C, G, H of the W48 file, written back by the export, editable in the add/edit form, shown in the entry table.
+    A tag that only repeats the tank name is not stored; the table then shows the tank tag.
+  * Button "Compléter depuis le fichier W48" (top of a tank): re-reads a follow-up file and fills ONLY empty tag /
+    drawing / type / material of parts that match (same tank, section, mark). Progress is never touched
+    (`completeIdentity`, tested).
+  * EVERY operation is now a check box, welding included (`BINARY_STAGES`); fabrication = Σ stage × project weight.
+    Old partial values (e.g. welding 60 %) are kept, shown as a partial tick, one click completes. Consequence: the
+    report link no longer suggests a welding line below 100 % (tests adjusted).
+  * "Livré" is a check box; the delivered weight column shows the part's weight when ticked.
+  * Total % under every operation column (tank total row); each section row shows its fabrication % and assembly %.
+  * Overview cards at the top of a tank: whole tank + one per section present (Shell, Bottom, Roof, Accessories,
+    Baffle…), each with fabrication %, received at site %, installed % and global progress. Assumption: global
+    progress = mean of fabrication, received at site and installed (kg-weighted). To confirm with the owner.
+  * Tests: 205 (201 pass, 4 skipped, 0 fail) + a new export round trip for the four fields. Checked in the browser on
+    a scratch server (cards, columns, totals, delivery tick showing 800 kg).
+- Stage 8 (2026-12-02): DONE locally. Creating, editing and deleting a part (and loading / completing parts from a
+  file) is kept for the administrator and the accounts he authorises; ticking progress, notes, delivery and the site
+  columns stay open to every account that may edit.
+  * New per-account right "Gérer les pièces" (Administration → column + switch; also in the "new account" form). The
+    administrator always has it; it only counts together with the editing right; the site role never has it.
+    SQLite: additive column `accounts.can_parts` (added at start-up if missing, default 0 = nobody but the admin).
+    An older client that does not send the field changes nothing.
+  * Enforced BY THE SERVER, not only the screen (`server/api.mjs`): a write on `partprogress:` keys is refused (403,
+    explicit message) when it is "structural": tank created/deleted, part added/removed, or its repère, designation,
+    section, quantity, weight, tag, drawing, type or material edited (`structureChange` in `src/core/partstore.ts`,
+    pure, shared). Also checked on the bulk restore route. Anything unreadable counts as structural.
+  * New "Supprimer" (trash) button per part with a confirmation window; the change is traced by the existing history
+    (who, when) and the previous version of the tank stays restorable. Buttons Ajouter / Modifier / Supprimer /
+    Compléter depuis W48 / Charger depuis un fichier are hidden for the others, with a one-line explanation.
+  * Tests: 214 (210 pass, 4 skipped, 0 fail). New `part-permissions` (8): the pure rule and the real server
+    (editor can tick but not add/edit/delete/create/bulk-restore; authorised account can; switching it off closes it).
+    Checked in the browser on a scratch server as editor (no part buttons, ticks enabled) and as admin (delete flow).
+  * CLOUD (deployment day): in the cloud version the right is "administrator only" (switch replaced by a label). To
+    give it to other accounts there, add a `can_parts` flag to the cloud profile and a database-side rule that refuses
+    the same structural changes (RLS / trigger on `documents` for `partprogress:` keys). Not written yet; to be
+    done with the other deployment items.
+- Stage 9 (2026-12-02): DONE locally. Chantier documents and the installation date.
+  * Every document has a REQUIRED type: MRR, Packing list or Bon de réception (`ReceiptDoc.kind`; older documents
+    without a type count as "Bon de réception"). A reception is approved by at least one valid document of any of the
+    three kinds; the upload window asks for the type first.
+  * Documents can be REPLACED or REMOVED (Chantier tab → "Documents de réception", every account that may edit the
+    site data: site staff and office), with a mandatory reason. Nothing is deleted: the old record gets
+    `removed {by, at, why, replacedBy}` and its file stays in the storage; a collapsible "Historique" lists them. A
+    replacement swaps the document on every part that used it (reception and installation kept) and chains
+    `replaces` / `replacedBy`. A removed document can no longer approve a reception.
+  * "A part stays received only if one valid document remains": removing the last valid document withdraws the
+    reception; REFUSED (nothing changed, in any tank) if that part is already installed: undo the installation first
+    or replace the document (`retireReceipt` / `detachReceipt`, all tanks checked before anything is written).
+  * Date of installation is editable (date field next to the ✓ in the Posé column): not in the future, not before
+    the reception date; each correction is kept in `installed.changes` (who, when, from → to); the installer stays.
+    A change inside the same day is not recorded as a correction. Bug found and fixed in the browser check: the
+    chosen date was read after React had reset the field.
+  * The Excel export names documents as "<type> : <file>" and uses the corrected installation date.
+  * Server: no change needed. The site role already may write `partreceipt:` / `partsite:` and read / write the
+    `receipt:` files; removal is a marker, so no blob DELETE is needed. Cloud: same keys, nothing new to apply.
+  * Tests: 224 (220 pass, 4 skipped, 0 fail). New / changed in `part-site`: document type, removed document cannot
+    approve, date corrections and refusals, remove / replace (reason, several documents, last document, installed part,
+    several tanks atomic, history chain). Checked in the browser on a scratch server: types shown, empty reason
+    refused, removal withdrew one reception and filled the history, date corrected and traced.
+- Stage 10 (2026-12-02): DONE locally. Weeks and months redesigned for managers (cards + charts, no chart library).
+  * New `PartCharts.tsx` (KpiCard, ChartCard, TrendChart, GainChart, ShareBars; hand-written SVG with text alternatives;
+    the tables stay next to the charts, so nothing depends on colour alone).
+  * Core helpers in `partweeks.ts`: `weeklySeries`, `stageRows`, `paceForecast` (average of the last 3 months with
+    progress; "indicative, not a commitment").
+  * Semaines: KPI cards (fabrication with change vs previous week, delivered, project weight, weeks closed), trend
+    chart, weekly gain chart, share per operation, tanks that moved most, warning when the stage weights changed.
+    Mois: KPI cards (fabrication at month end, delivered, average pace, estimated end of fabrication), gain per month,
+    end-of-month situation, slower/faster comment. Checked in the browser with 5 seeded closed weeks over 3 months.
+- Stage 11 (2026-12-02): DONE locally. Traceability and standard wording (ISO 9001 / EN 1090), as chosen: traceability +
+  wording, no extra EN 1090 data fields.
+  * Every part line carries its last change (`upd {by, at}`) set by check boxes, section "tout…", notes, add and edit;
+    unchanged lines are never stamped; `upd` is not a structural change (editors are not blocked). New column "Modifié
+    par · le" in the entry table.
+  * Legend "Référentiels de management" under the entry table and a line on Pondération: EN 1090-2 (§6/§8
+    preparation and assembly, §7 welding, §10 painting, §12 NDT), EN ISO 3834, EN ISO 17635, EN ISO 12944, EN 10204 3.1,
+    ISO 9001 §8.5.2.
+  * Excel export: last modification column (AJ), "Établi par", traceability note and referentials on the Synthèse sheet,
+    corrected installation dates noted; the importer ignores the extra column (round trip tested).
+  * Server and cloud: nothing new to apply (the stamp is inside the part document).
+  * Tests: 231 (227 pass, 4 skipped, 0 fail).
+- Not committed: Stages 7 to 11 are local changes only (nothing pushed; the repository is public).
+- Roadmap status: Stages 1 to 11 done locally. Stages 1-6 committed locally; Stages 7-11 not committed. Nothing in Supabase. Deployment-day list: apply the
   site-role migration and the store change for receipts (Stage 4), back up first, explicit approval, then load the
   parts into the cloud (seed does not overwrite existing tanks).
 

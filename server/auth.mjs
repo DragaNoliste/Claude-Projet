@@ -26,6 +26,8 @@ const publicAccount = (a) => ({
   name: a.name,
   role: a.role,
   canEdit: a.role === 'admin' || a.role === 'site' || !!a.can_edit,
+  /** may create, edit and delete parts (the administrator always; given by him to others) */
+  canParts: a.role === 'admin' || (a.role !== 'site' && !!a.can_parts && !!a.can_edit),
   profile: a.profile || null,
   active: !!a.active,
   created: a.created,
@@ -84,7 +86,7 @@ export async function auth(req, res, action) {
     if (!username || !validPassword(b?.password)) return refuse(res, { error: 'Identifiant et mot de passe (8 caractères minimum) obligatoires.' });
     const { salt, hash } = hashPassword(b.password);
     const id = crypto.randomUUID();
-    q.accInsert.run(id, username, cleanUser(b.name) || username.toUpperCase(), 'admin', 1, b.profile || null, salt, hash, Date.now());
+    q.accInsert.run(id, username, cleanUser(b.name) || username.toUpperCase(), 'admin', 1, 1, b.profile || null, salt, hash, Date.now());
     startSession(req, res, q.accById.get(id));
     return send(res, 200, { user: publicAccount(q.accById.get(id)) });
   }
@@ -142,7 +144,7 @@ export async function accounts(req, res, me, id) {
     if (!validPassword(b?.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const { salt, hash } = hashPassword(b.password);
     const nid = crypto.randomUUID();
-    q.accInsert.run(nid, username, cleanUser(b.name) || username.toUpperCase(), role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, b.profile || null, salt, hash, Date.now());
+    q.accInsert.run(nid, username, cleanUser(b.name) || username.toUpperCase(), role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, role === 'admin' || (role !== 'site' && b.canParts) ? 1 : 0, b.profile || null, salt, hash, Date.now());
     return send(res, 200, publicAccount(q.accById.get(nid)));
   }
 
@@ -155,7 +157,8 @@ export async function accounts(req, res, me, id) {
     if (lastAdmin && (role !== 'admin' || !active)) return refuse(res, { error: 'Il faut garder au moins un administrateur actif.' });
     if (b.password && !validPassword(b.password)) return refuse(res, { error: 'Mot de passe : 8 caractères minimum.' });
     const profile = 'profile' in b ? b.profile || null : acc.profile;
-    q.accUpdate.run(cleanUser(b.name) || acc.name, role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, profile, active ? 1 : 0, acc.id);
+    const canParts = role === 'admin' ? 1 : role === 'site' ? 0 : 'canParts' in b ? (b.canParts ? 1 : 0) : acc.can_parts ? 1 : 0; // an older client that does not send it changes nothing
+    q.accUpdate.run(cleanUser(b.name) || acc.name, role, role === 'admin' || role === 'site' || b.canEdit ? 1 : 0, canParts, profile, active ? 1 : 0, acc.id);
     if (b.password) {
       const { salt, hash } = hashPassword(b.password);
       q.accPassword.run(salt, hash, acc.id);

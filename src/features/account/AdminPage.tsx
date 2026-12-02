@@ -28,7 +28,7 @@ function RoleBadge({ role }: { role: Role }) {
 // ------------------------------------------------------------------ New account
 function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => void }) {
   const { cloud } = useAuth(); // cloud version: people sign in with their e-mail address
-  const empty = { name: '', username: '', password: generatePassword(), role: 'user' as Role, canEdit: false, profile: users.users[0]?.id ?? '' };
+  const empty = { name: '', username: '', password: generatePassword(), role: 'user' as Role, canEdit: false, canParts: false, profile: users.users[0]?.id ?? '' };
   const [f, setF] = useState(empty);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -93,6 +93,7 @@ function NewAccount({ users, onCreated }: { users: UsersStore; onCreated: () => 
         <div className="flex items-end">
           <div className="w-full rounded-md border border-navy-700 px-3">
             <Toggle label="Peut ajouter / modifier" checked={f.role === 'admin' || f.role === 'site' || f.canEdit} onChange={(canEdit) => setF({ ...f, canEdit })} />
+            {f.role !== 'admin' && f.role !== 'site' && <Toggle label="Peut gérer les pièces (créer, modifier, supprimer)" checked={f.canEdit && f.canParts} onChange={(canParts) => setF({ ...f, canParts, canEdit: canParts || f.canEdit })} />}
           </div>
         </div>
       </div>
@@ -121,7 +122,7 @@ export function AdminPage({ users }: { users: UsersStore }) {
 
   const save = async (a: Account, patch: Partial<Account> & { password?: string }) => {
     try {
-      const n = await authApi.update(a.id, { name: a.name, role: a.role, canEdit: a.canEdit, profile: a.profile, active: a.active, ...patch });
+      const n = await authApi.update(a.id, { name: a.name, role: a.role, canEdit: a.canEdit, canParts: a.canParts, profile: a.profile, active: a.active, ...patch });
       setList((l) => l?.map((x) => (x.id === n.id ? n : x)) ?? null);
       return true;
     } catch (e) {
@@ -169,6 +170,7 @@ export function AdminPage({ users }: { users: UsersStore }) {
               <th className="px-3 py-2 text-left">Utilisateur</th>
               <th className="px-3 py-2 text-left">Rôle</th>
               <th className="px-3 py-2 text-center">Modification</th>
+              <th className="px-3 py-2 text-center">Gérer les pièces</th>
               <th className="px-3 py-2 text-left">Espace de données</th>
               <th className="px-3 py-2 text-center">Actif</th>
               <th className="px-3 py-2 text-left">Dernière connexion</th>
@@ -178,7 +180,7 @@ export function AdminPage({ users }: { users: UsersStore }) {
           <tbody>
             {!list && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
+                <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
                   Chargement…
                 </td>
               </tr>
@@ -224,6 +226,31 @@ export function AdminPage({ users }: { users: UsersStore }) {
                         >
                           <Icon name={a.canEdit ? 'edit' : 'eye'} className="h-3.5 w-3.5" />
                           {a.canEdit ? 'Autorisée' : 'Lecture seule'}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="flex justify-center">
+                      {a.role === 'admin' ? (
+                        <span className="text-xs text-slate-400">toujours</span>
+                      ) : auth.cloud ? (
+                        <span className="text-xs text-slate-500" title="Dans la version cloud, la gestion des pièces par un compte autorisé sera activée avec la mise en ligne">administrateur seul</span>
+                      ) : a.role === 'site' ? (
+                        <span className="text-xs text-slate-500">—</span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={a.canParts && a.canEdit}
+                          aria-label={`Droit de gérer les pièces pour ${a.name}`}
+                          disabled={!a.canEdit}
+                          title={a.canEdit ? 'Créer, modifier et supprimer des pièces' : 'Il faut d’abord le droit de modification'}
+                          onClick={() => void save(a, { canParts: !a.canParts })}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-40 ${a.canParts && a.canEdit ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' : 'border-navy-600 bg-navy-800 text-slate-300'}`}
+                        >
+                          <Icon name="edit" className="h-3.5 w-3.5" />
+                          {a.canParts && a.canEdit ? 'Autorisée' : 'Non'}
                         </button>
                       )}
                     </div>

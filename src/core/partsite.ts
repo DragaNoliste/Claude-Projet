@@ -18,7 +18,8 @@ import { clamp01, type PartLine } from './partprogress.ts';
 export interface SiteEntry {
   /** approved by the site person: who, when, and the Bon(s) de réception that prove it */
   received?: { by: string; at: string; docs: string[] };
-  installed?: { by: string; at: string };
+  /** `at` = date of installation (editable); `changes` keeps every correction of that date: who, when, from → to */
+  installed?: { by: string; at: string; changes?: { by: string; on: string; from: string; to: string }[] };
   /** what blocks the part on site (author + date); absent = nothing blocks it */
   blocked?: { text: string; by: string; at: string };
 }
@@ -31,6 +32,14 @@ export interface SiteDoc {
   entries: Record<string, SiteEntry>;
 }
 
+/** The documents that can approve a reception: MRR, packing list, bon de réception (a part needs at least one). */
+export const RECEIPT_KINDS = [
+  { key: 'mrr', label: 'MRR', long: 'MRR (Material Receiving Report)' },
+  { key: 'packing', label: 'Packing list', long: 'Packing list' },
+  { key: 'bon', label: 'Bon de réception', long: 'Bon de réception' },
+] as const;
+export type ReceiptKind = (typeof RECEIPT_KINDS)[number]['key'];
+
 export interface ReceiptDoc {
   v: 1;
   id: string;
@@ -41,7 +50,18 @@ export interface ReceiptDoc {
   size: number;
   by: string;
   at: string;
+  /** kind of document; a document filed before the kinds existed is a "bon de réception" */
+  kind?: ReceiptKind;
+  /** set when the document was taken out: it stays in the history (the file is kept), with who, when and why */
+  removed?: { by: string; at: string; why: string; replacedBy?: string };
+  /** the document this one replaces (history chain) */
+  replaces?: string;
 }
+
+export const kindOf = (r: Pick<ReceiptDoc, 'kind'>): ReceiptKind => r.kind ?? 'bon';
+export const kindLabel = (r: Pick<ReceiptDoc, 'kind'>) => RECEIPT_KINDS.find((k) => k.key === kindOf(r))!.label;
+export const isActiveReceipt = (r: Pick<ReceiptDoc, 'removed'>) => !r.removed;
+export const isReceiptKind = (k: unknown): k is ReceiptKind => RECEIPT_KINDS.some((x) => x.key === k);
 
 export const siteKey = (project: string, code: string) => `partsite:${keyPart(project)}:${keyPart(code)}`;
 export const siteKeyPrefix = (project: string) => `partsite:${keyPart(project)}:`;
@@ -78,10 +98,14 @@ const put = (doc: SiteDoc, id: string, entry: SiteEntry): SiteDoc => {
 const missing = (parts: readonly PartLine[], ids: readonly string[]) => ids.find((i) => !parts.some((p) => p.id === i));
 
 /** Approves the reception of parts, backed by one or more Bon(s) de réception. Date `at` is an ISO string. */
-export function markReceived(doc: SiteDoc, parts: readonly PartLine[], ids: readonly string[], docs: readonly string[], by: string, at: string): SiteResult {
+export function markReceived(doc: SiteDoc, parts: readonly PartLine[], ids: readonly string[], docs: readonly string[], by: string, at: string, receipts?: readonly ReceiptDoc[]): SiteResult {
   if (!by.trim()) return { ok: false, error: 'Le nom de la personne qui valide est obligatoire.' };
   if (!ids.length) return { ok: false, error: 'Aucune pièce choisie.' };
-  if (!docs.length) return { ok: false, error: 'Joignez au moins un bon de réception (PDF ou Excel).' };
+  if (!docs.length) return { ok: false, error: 'Joignez au moins un document de réception : MRR, packing list ou bon de réception (PDF ou Excel).' };
+  if (receipts) {
+    const bad = docs.find((d) => !receipts.some((r) => r.id === d && isActiveReceipt(r)));
+    if (bad) return { ok: false, error: 'Un des documents choisis a été retiré : choisissez un document valide.' };
+  }
   if (missing(parts, ids)) return { ok: false, error: 'Pièce introuvable.' };
   let next = doc;
   for (const id of ids) {
@@ -123,6 +147,50 @@ export function setInstalled(doc: SiteDoc, parts: readonly PartLine[], ids: read
     }
   }
   return { ok: true, doc: next };
+}
+
+const dayOf = (iso: string) => iso.slice(0, 10);
+
+/**
+ * Corrects the date of installation of a part that is installed. The date cannot be in the future nor before the
+ * date of reception; the previous date is kept in `installed.changes` (who corrected, when, from → to).
+ */
+export function setInstalledAt(doc: SiteDoc, parts: readonly PartLine[], id: string, at: string, by: string, now: string): SiteResult {
+  if (!by.trim()) return { ok: false, error: 'Le nom de la personne est obligatoire.' };
+  if (missing(parts, [id])) return { ok: false, error: 'Pièce introuvable.' };
+  const cur = doc.entries[id];
+  if (!cur?.installed) return { ok: false, error: 'Cette pièce n’est pas posée : marquez-la posée d’abord.' };
+  if (Number.isNaN(Date.parse(at))) return { ok: false, error: 'Date de pose invalide.' };
+  if (dayOf(at) > dayOf(now)) return { ok: false, error: 'La date de pose ne peut pas être dans le futur.' };
+  if (cur.received && dayOf(at) < dayOf(cur.received.at)) return { ok: false, error: 'La date de pose ne peut pas précéder la réception de la pièce.' };
+  if (dayOf(cur.installed.at) === dayOf(at)) return { ok: true, doc }; // same day: not a correction
+  const changes = [...(cur.installed.changes ?? []), { by: by.trim(), on: now, from: cur.installed.at, to: at }];
+  return { ok: true, doc: put(doc, id, { ...cur, installed: { ...cur.installed, at, changes } }) };
+}
+
+/**
+ * Takes a document out of the receptions of one tank, or swaps it for its replacement (`replaceWith`). A part stays
+ * "received" only while one valid document remains: without any, the reception is withdrawn — refused when the part
+ * is already installed (undo the installation first, or replace the document instead of removing it).
+ * Returns the new document and the ids of the parts it touched.
+ */
+export function detachReceipt(doc: SiteDoc, receiptId: string, replaceWith: string | null, repOf: (id: string) => string = (i) => i): SiteResult & { touched?: string[]; withdrawn?: string[] } {
+  let next = doc;
+  const touched: string[] = [];
+  const withdrawn: string[] = [];
+  for (const [id, e] of Object.entries(doc.entries)) {
+    if (!e.received?.docs.includes(receiptId)) continue;
+    touched.push(id);
+    const docs = [...new Set(e.received.docs.flatMap((d) => (d === receiptId ? (replaceWith ? [replaceWith] : []) : [d])))];
+    if (docs.length) next = put(next, id, { ...e, received: { ...e.received, docs } });
+    else if (e.installed) return { ok: false, error: `« ${repOf(id)} » est posée et n’aurait plus aucun document de réception : annulez d’abord la pose, ou remplacez le document.` };
+    else {
+      const { received: _r, ...rest } = e;
+      next = put(next, id, rest);
+      withdrawn.push(id);
+    }
+  }
+  return { ok: true, doc: next, touched, withdrawn };
 }
 
 /** Sets the blockage note of a part (an empty text clears it). */
@@ -214,6 +282,43 @@ export async function listReceipts(kv: VersionedKv, project: string): Promise<Re
 export async function saveReceipt(kv: VersionedKv, doc: ReceiptDoc): Promise<{ ok: true } | { ok: false; error: string }> {
   const err = receiptFileError(doc.name, doc.size);
   if (err) return { ok: false, error: err };
+  if (!isReceiptKind(doc.kind)) return { ok: false, error: 'Choisissez le type du document : MRR, packing list ou bon de réception.' };
   const r = await kv.saveVersioned(receiptKey(doc.project, doc.id), doc, 'new');
-  return r.ok ? { ok: true } : { ok: false, error: 'Ce bon de réception existe déjà.' };
+  return r.ok ? { ok: true } : { ok: false, error: 'Ce document existe déjà.' };
+}
+
+type Done = { ok: true; withdrawn: number } | { ok: false; error: string };
+
+/**
+ * Removes a document from the follow-up, or replaces it by a new one (`next`, already saved by the caller with
+ * `saveReceipt`, its file stored). The removed document is NEVER deleted: it is marked (who, when, why, by what it was
+ * replaced) and its file stays in the storage, so the history is complete. Every part that used it follows (see
+ * detachReceipt). All tanks are checked first: if one part would be left inconsistent, nothing is changed.
+ * `repOf(code, id)` gives the mark of a part for the messages.
+ */
+export async function retireReceipt(kv: VersionedKv, project: string, receiptId: string, why: string, by: string, at: string, replaceWith: string | null, repOf: (code: string, id: string) => string = (_c, i) => i): Promise<Done> {
+  if (!why.trim()) return { ok: false, error: 'Indiquez la raison (elle est conservée dans l’historique).' };
+  if (!by.trim()) return { ok: false, error: 'Le nom de la personne est obligatoire.' };
+  const row = await kv.getVersioned<ReceiptDoc>(receiptKey(project, receiptId));
+  if (!row.value) return { ok: false, error: 'Document introuvable.' };
+  if (row.value.removed) return { ok: false, error: 'Ce document est déjà retiré.' };
+  const sites = await listSites(kv, project);
+  for (const s of sites.values()) {
+    const r = detachReceipt(s, receiptId, replaceWith, (i) => repOf(s.code, i));
+    if (!r.ok) return r;
+  }
+  let withdrawn = 0;
+  for (const s of sites.values()) {
+    if (!Object.values(s.entries).some((e) => e.received?.docs.includes(receiptId))) continue;
+    const r = await updateSite(kv, project, s.code, (cur) => {
+      const d = detachReceipt(cur, receiptId, replaceWith, (i) => repOf(s.code, i));
+      if (d.ok) withdrawn += d.withdrawn?.length ?? 0;
+      return d;
+    });
+    if (!r.ok) return r;
+  }
+  const removed = { by: by.trim(), at, why: why.trim(), ...(replaceWith ? { replacedBy: replaceWith } : {}) };
+  const saved = await kv.saveVersioned(receiptKey(project, receiptId), { ...row.value, removed }, row.updated || 'new');
+  if (!saved.ok) return { ok: false, error: 'Le document a été modifié par quelqu’un d’autre : réessayez.' };
+  return { ok: true, withdrawn };
 }

@@ -55,6 +55,35 @@ export const partsKey = (project: string, code: string) => `partprogress:${keyPa
 export const partsPrefix = (project: string) => `partprogress:${keyPart(project)}:`;
 export const weightsKey = (project: string) => `partweights:${keyPart(project)}`;
 
+const DOC_FIELDS = ['project', 'code', 'clientTag', 'name', 'group', 'drawing'] as const;
+const PART_FIELDS = ['rep', 'des', 'section', 'qty', 'kg', 'tag', 'drawing', 'type', 'material'] as const;
+const same = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+
+/**
+ * Tells whether a change of a tank document touches its STRUCTURE (a tank created or deleted, a part added, removed
+ * or its identity / weight edited) rather than only the progress (stages, delivered, notes). The server uses it to
+ * keep part creation, edit and deletion for the administrator and the accounts he gave that right to; ticking
+ * progress stays open to everyone who may edit. Returns a short description of the first structural change, or
+ * null when there is none. Anything that cannot be read as a tank document counts as structural (never silently open).
+ */
+export function structureChange(before: unknown, after: unknown): string | null {
+  const ok = (d: unknown): d is TankPartsDoc => !!d && typeof d === 'object' && Array.isArray((d as TankPartsDoc).parts);
+  if (before === null || before === undefined) return after === null || after === undefined ? null : 'création d’un réservoir';
+  if (after === null || after === undefined) return 'suppression d’un réservoir';
+  if (!ok(before) || !ok(after)) return 'document illisible';
+  for (const f of DOC_FIELDS) if (!same(before[f], after[f])) return `modification du réservoir (${f})`;
+  const old = new Map(before.parts.map((p) => [p.id, p]));
+  const seen = new Set<string>();
+  for (const p of after.parts) {
+    const o = old.get(p.id);
+    if (!o) return `ajout de la pièce ${p.rep}`;
+    seen.add(p.id);
+    for (const f of PART_FIELDS) if (!same(o[f], p[f])) return `modification de la pièce ${o.rep} (${f})`;
+  }
+  for (const o of before.parts) if (!seen.has(o.id)) return `suppression de la pièce ${o.rep}`;
+  return null;
+}
+
 export interface LoadedTank {
   doc: TankPartsDoc;
   /** version to give back when saving */

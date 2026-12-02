@@ -20,19 +20,26 @@ import {
   listSites,
   listTanks,
   loadWeights,
+  RECEIPT_KINDS,
+  isActiveReceipt,
+  kindLabel,
+  kindOf,
   markReceived,
   partFabrication,
   receiptBlobKey,
   receiptFileError,
+  retireReceipt,
   saveReceipt,
   setBlocked,
   setInstalled,
+  setInstalledAt,
   siteFigures,
   unmarkReceived,
   updateSite,
   type LoadedTank,
   type PartLine,
   type ReceiptDoc,
+  type ReceiptKind,
   type SiteDoc,
   type SiteResult,
   type StageWeights,
@@ -88,23 +95,26 @@ function ReceiveModal({ open, onClose, project, who, count, receipts, onConfirm 
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [kind, setKind] = useState<ReceiptKind | ''>('');
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (open) {
       setPicked([]);
       setErr('');
+      setKind('');
     }
   }, [open]);
 
   const upload = async (f: File) => {
     const bad = receiptFileError(f.name, f.size);
     if (bad) return setErr(bad);
+    if (!kind) return setErr('Choisissez d’abord le type du document : MRR, packing list ou bon de réception.');
     setBusy(true);
     setErr('');
     try {
       const id = newId();
       await db.putBlobs([[receiptBlobKey(project, id), f]]);
-      const r = await saveReceipt(versionedKv, { v: 1, id, project, name: f.name, type: f.type || 'application/octet-stream', size: f.size, by: who, at: new Date().toISOString() });
+      const r = await saveReceipt(versionedKv, { v: 1, id, project, name: f.name, type: f.type || 'application/octet-stream', size: f.size, by: who, at: new Date().toISOString(), kind });
       if (!r.ok) return setErr(r.error);
       setPicked((p) => [...p, id]);
       await onConfirm([]).catch(() => undefined); // refresh the list of documents only (no part is touched: empty list is refused below)
@@ -115,7 +125,7 @@ function ReceiveModal({ open, onClose, project, who, count, receipts, onConfirm 
     }
   };
   const confirm = async () => {
-    if (!picked.length) return setErr('Joignez au moins un bon de réception (PDF ou Excel).');
+    if (!picked.length) return setErr('Joignez au moins un document : MRR, packing list ou bon de réception (PDF ou Excel).');
     setBusy(true);
     try {
       await onConfirm(picked);
@@ -130,16 +140,17 @@ function ReceiveModal({ open, onClose, project, who, count, receipts, onConfirm 
     <Modal open={open} onClose={onClose} title={`Valider la réception de ${count} pièce${count > 1 ? 's' : ''}`}>
       <div className="space-y-3 text-sm">
         <p className="text-slate-300">
-          Validé par <b className="text-white">{who}</b>, le <b className="text-white">{new Date().toLocaleDateString('fr-FR')}</b>. Un même bon de réception peut couvrir plusieurs pièces.
+          Validé par <b className="text-white">{who}</b>, le <b className="text-white">{new Date().toLocaleDateString('fr-FR')}</b>. La réception est approuvée par un document : MRR, packing list ou bon de réception. Un même document peut couvrir plusieurs pièces.
         </p>
         <div>
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-steel">Bon(s) de réception</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-steel">Documents de réception</p>
           <ul className="max-h-48 space-y-1 overflow-auto rounded-md border border-navy-700 p-1">
-            {receipts.length === 0 && <li className="px-2 py-1.5 text-slate-500">Aucun bon pour l’instant : ajoutez-en un ci-dessous.</li>}
+            {receipts.length === 0 && <li className="px-2 py-1.5 text-slate-500">Aucun document pour l’instant : ajoutez-en un ci-dessous.</li>}
             {receipts.map((r) => (
               <li key={r.id}>
                 <label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-navy-800">
                   <input type="checkbox" checked={picked.includes(r.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.id] : p.filter((x) => x !== r.id)))} />
+                  <KindBadge r={r} />
                   <span className="min-w-0 flex-1 truncate">{r.name}</span>
                   <span className="shrink-0 text-xs text-slate-500">
                     {r.by} · {day(r.at)}
@@ -149,10 +160,20 @@ function ReceiveModal({ open, onClose, project, who, count, receipts, onConfirm 
             ))}
           </ul>
         </div>
-        <input ref={file} type="file" hidden accept=".pdf,.xlsx,.xlsm,.xls,application/pdf" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-        <Button icon="upload" disabled={busy} onClick={() => file.current?.click()}>
-          Ajouter un bon de réception (PDF / Excel, {fr(RECEIPT_MAX_BYTES / 1048576)} Mo max)
-        </Button>
+        <input ref={file} type="file" hidden accept=".pdf,.xlsx,.xlsm,.xls,application/pdf" onChange={(e) => { const f0 = e.target.files?.[0]; e.target.value = ''; if (f0) void upload(f0); }} />
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Type du document" className={`${inputCls} max-w-[13rem]`} value={kind} onChange={(e) => setKind(e.target.value as ReceiptKind | '')}>
+            <option value="">Type du document…</option>
+            {RECEIPT_KINDS.map((k) => (
+              <option key={k.key} value={k.key}>
+                {k.long}
+              </option>
+            ))}
+          </select>
+          <Button icon="upload" disabled={busy} onClick={() => (kind ? file.current?.click() : setErr('Choisissez d’abord le type du document : MRR, packing list ou bon de réception.'))}>
+            Ajouter le document (PDF / Excel, {fr(RECEIPT_MAX_BYTES / 1048576)} Mo max)
+          </Button>
+        </div>
         {err && (
           <p role="alert" className="rounded-md border border-red-500/40 bg-red-950/60 px-3 py-2 text-red-200">
             {err}
@@ -168,6 +189,153 @@ function ReceiveModal({ open, onClose, project, who, count, receipts, onConfirm 
         </div>
       </div>
     </Modal>
+  );
+}
+
+const KIND_TONE: Record<ReceiptKind, string> = { mrr: 'border-sky-400/40 bg-sky-500/15 text-sky-200', packing: 'border-violet-400/40 bg-violet-500/15 text-violet-200', bon: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' };
+function KindBadge({ r }: { r: ReceiptDoc }) {
+  return <span className={`shrink-0 rounded border px-1 py-px text-[10px] font-bold uppercase tracking-wide ${KIND_TONE[kindOf(r)]}`}>{kindLabel(r)}</span>;
+}
+
+// ------------------------------------------------------------------ documents: replace, remove, history
+function DocsPanel({ project, receipts, sites, tanks, who, canEdit, reload }: { project: string; receipts: ReceiptDoc[]; sites: Map<string, SiteDoc>; tanks: LoadedTank[]; who: string; canEdit: boolean; reload: () => Promise<void> }) {
+  const [action, setAction] = useState<{ mode: 'replace' | 'remove'; doc: ReceiptDoc } | null>(null);
+  const [why, setWhy] = useState('');
+  const [kind, setKind] = useState<ReceiptKind>('bon');
+  const [fileObj, setFileObj] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pick = useRef<HTMLInputElement>(null);
+  const active = receipts.filter(isActiveReceipt);
+  const history = receipts.filter((r) => r.removed).sort((a, b) => (b.removed!.at).localeCompare(a.removed!.at));
+  const usedBy = (id: string) => [...sites.values()].reduce((n, s) => n + Object.values(s.entries).filter((e) => e.received?.docs.includes(id)).length, 0);
+  const repOf = (code: string, id: string) => tanks.find((t) => t.doc.code === code)?.doc.parts.find((p) => p.id === id)?.rep ?? id;
+  const nameOf = (id?: string) => receipts.find((r) => r.id === id)?.name ?? '—';
+  const open = (mode: 'replace' | 'remove', doc: ReceiptDoc) => {
+    setAction({ mode, doc });
+    setWhy('');
+    setErr('');
+    setFileObj(null);
+    setKind(kindOf(doc));
+  };
+  const submit = async () => {
+    if (!action) return;
+    if (!why.trim()) return setErr('Indiquez la raison (elle est conservée dans l’historique).');
+    setBusy(true);
+    setErr('');
+    try {
+      const at = new Date().toISOString();
+      let newId2: string | null = null;
+      if (action.mode === 'replace') {
+        if (!fileObj) return setErr('Choisissez le nouveau fichier (PDF ou Excel).');
+        const bad = receiptFileError(fileObj.name, fileObj.size);
+        if (bad) return setErr(bad);
+        newId2 = newId();
+        await db.putBlobs([[receiptBlobKey(project, newId2), fileObj]]);
+        const saved = await saveReceipt(versionedKv, { v: 1, id: newId2, project, name: fileObj.name, type: fileObj.type || 'application/octet-stream', size: fileObj.size, by: who, at, kind, replaces: action.doc.id });
+        if (!saved.ok) return setErr(saved.error);
+      }
+      const r = await retireReceipt(versionedKv, project, action.doc.id, why, who, at, newId2, repOf);
+      if (!r.ok) return setErr(newId2 ? `${r.error} (le nouveau fichier est enregistré mais n’est rattaché à aucune pièce).` : r.error);
+      toast(action.mode === 'replace' ? 'Document remplacé : l’ancien reste dans l’historique.' : r.withdrawn ? `Document retiré. ${r.withdrawn} réception(s) retirée(s) faute de document valide.` : 'Document retiré : il reste dans l’historique.', 'success');
+      setAction(null);
+      await reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!receipts.length) return null;
+  return (
+    <section className="space-y-2 rounded-lg border border-navy-700 bg-navy-900/60 p-3" aria-label="Documents de réception">
+      <h3 className="text-xs font-bold uppercase tracking-[0.12em] text-steel">Documents de réception (MRR · packing list · bon de réception)</h3>
+      <ul className="divide-y divide-navy-800 text-sm">
+        {active.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-2 py-1.5">
+            <KindBadge r={r} />
+            <button type="button" className="min-w-0 max-w-md truncate text-left underline decoration-dotted hover:text-white" title={r.name} onClick={() => void openReceipt(r)}>
+              {r.name}
+            </button>
+            <span className="text-xs text-slate-500">
+              {r.by} · {day(r.at)} · {usedBy(r.id)} pièce{usedBy(r.id) > 1 ? 's' : ''}
+              {r.replaces && ` · remplace « ${nameOf(r.replaces)} »`}
+            </span>
+            {canEdit && (
+              <span className="ml-auto flex gap-1">
+                <Button variant="ghost" onClick={() => open('replace', r)}>
+                  Remplacer
+                </Button>
+                <Button variant="ghost" icon="trash" onClick={() => open('remove', r)}>
+                  Retirer
+                </Button>
+              </span>
+            )}
+          </li>
+        ))}
+        {!active.length && <li className="py-1.5 text-slate-500">Aucun document valide.</li>}
+      </ul>
+      {history.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-xs font-semibold text-slate-400">Historique : {history.length} document{history.length > 1 ? 's' : ''} retiré{history.length > 1 ? 's' : ''} ou remplacé{history.length > 1 ? 's' : ''}</summary>
+          <ul className="mt-1 space-y-1 text-xs text-slate-400">
+            {history.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 opacity-80">
+                <KindBadge r={r} />
+                <button type="button" className="max-w-xs truncate underline decoration-dotted hover:text-white" title={r.name} onClick={() => void openReceipt(r)}>
+                  {r.name}
+                </button>
+                <span>
+                  {r.removed!.replacedBy ? `remplacé par « ${nameOf(r.removed!.replacedBy)} »` : 'retiré'} par {r.removed!.by} le {day(r.removed!.at)} — raison : {r.removed!.why}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <Modal open={!!action} onClose={() => setAction(null)} title={action?.mode === 'replace' ? 'Remplacer le document' : 'Retirer le document'}>
+        {action && (
+          <div className="space-y-3 text-sm">
+            <p className="text-slate-300">
+              <KindBadge r={action.doc} /> <b className="text-white">{action.doc.name}</b> est utilisé par {usedBy(action.doc.id)} pièce(s).{' '}
+              {action.mode === 'replace' ? 'Les pièces passent au nouveau document ; l’ancien reste dans l’historique.' : 'Une pièce reçue qui n’a plus aucun document valide n’est plus considérée comme reçue (refusé si elle est déjà posée).'}
+            </p>
+            {action.mode === 'replace' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <select aria-label="Type du nouveau document" className={`${inputCls} max-w-[13rem]`} value={kind} onChange={(e) => setKind(e.target.value as ReceiptKind)}>
+                  {RECEIPT_KINDS.map((k) => (
+                    <option key={k.key} value={k.key}>
+                      {k.long}
+                    </option>
+                  ))}
+                </select>
+                <input ref={pick} type="file" hidden accept=".pdf,.xlsx,.xlsm,.xls,application/pdf" onChange={(e) => setFileObj(e.target.files?.[0] ?? null)} />
+                <Button icon="upload" onClick={() => pick.current?.click()}>
+                  {fileObj ? fileObj.name : 'Choisir le nouveau fichier'}
+                </Button>
+              </div>
+            )}
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wider text-steel">Raison (obligatoire)</span>
+              <input aria-label="Raison" className={inputCls} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="ex. mauvais fichier, version signée reçue…" />
+            </label>
+            {err && (
+              <p role="alert" className="rounded-md border border-red-500/40 bg-red-950/60 px-3 py-2 text-red-200">
+                {err}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAction(null)}>
+                Annuler
+              </Button>
+              <Button variant="primary" icon="check" disabled={busy} onClick={() => void submit()}>
+                {action.mode === 'replace' ? 'Remplacer' : 'Retirer'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </section>
   );
 }
 
@@ -291,7 +459,7 @@ export function SitePanel({ project, tanks, weights, canEdit, who }: { project: 
               <th className="px-2 py-2 text-right">kg</th>
               <th className="px-2 py-2 text-right">Fabriqué</th>
               <th className="px-2 py-2 text-right">Livré</th>
-              <th className="px-2 py-2">Reçu (validé par · date · bon)</th>
+              <th className="px-2 py-2">Reçu (validé par · date · document)</th>
               <th className="px-2 py-2 text-center">Posé</th>
               <th className="px-2 py-2">Blocage</th>
             </tr>
@@ -318,7 +486,8 @@ export function SitePanel({ project, tanks, weights, canEdit, who }: { project: 
                         {e.received.docs.map((d) => {
                           const r = byId.get(d);
                           return r ? (
-                            <button key={d} type="button" className="ml-1.5 underline decoration-dotted hover:text-white" title={r.name} onClick={() => void openReceipt(r)}>
+                            <button key={d} type="button" className="ml-1.5 underline decoration-dotted hover:text-white" title={`${kindLabel(r)} : ${r.name}`} onClick={() => void openReceipt(r)}>
+                              <span className="mr-0.5 text-[10px] font-bold uppercase text-slate-400">{kindLabel(r)}</span>
                               {r.name.length > 22 ? `${r.name.slice(0, 20)}…` : r.name}
                             </button>
                           ) : null;
@@ -341,6 +510,21 @@ export function SitePanel({ project, tanks, weights, canEdit, who }: { project: 
                     >
                       {e?.installed ? `✓ ${day(e.installed.at)}` : ''}
                     </button>
+                    {e?.installed && canEdit && (
+                      <input
+                        type="date"
+                        aria-label={`${p.rep} : date de pose`}
+                        title={e.installed.changes?.length ? `Date corrigée ${e.installed.changes.length} fois (dernière par ${e.installed.changes[e.installed.changes.length - 1].by})` : 'Corriger la date de pose'}
+                        max={new Date().toISOString().slice(0, 10)}
+                        min={e.received?.at.slice(0, 10)}
+                        value={e.installed.at.slice(0, 10)}
+                        onChange={(ev) => {
+                          const picked = ev.target.value; // read now: the field is controlled and is reset right after this handler
+                          if (picked) safe(run((d, parts) => setInstalledAt(d, parts, p.id, new Date(`${picked}T12:00:00`).toISOString(), who, now())));
+                        }}
+                        className="ml-1 rounded border border-navy-600 bg-navy-950 px-1 py-0.5 text-[11px] text-slate-200"
+                      />
+                    )}
                   </td>
                   <td className="px-2 py-1">
                     <BlockCell
@@ -375,13 +559,14 @@ export function SitePanel({ project, tanks, weights, canEdit, who }: { project: 
         project={project}
         who={who}
         count={picked.length}
-        receipts={receipts}
+        receipts={receipts.filter(isActiveReceipt)}
         onConfirm={async (docs) => {
           if (!docs.length) return reload(); // a document was just added: refresh the list
-          await run((d, parts) => markReceived(d, parts, picked, docs, who, now()));
+          await run((d, parts) => markReceived(d, parts, picked, docs, who, now(), receipts));
           setSel(new Set());
         }}
       />
+      <DocsPanel project={project} receipts={receipts} sites={sites} tanks={tanks} who={who} canEdit={canEdit} reload={reload} />
     </div>
   );
 }

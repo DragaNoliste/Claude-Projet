@@ -38,16 +38,16 @@ describe('what a report line proposes', () => {
     ]);
     assert.deepEqual(r.notRecognised, []);
   });
-  test('a done / not done stage needs 100 %; welding takes the line percentage', () => {
+  test('every stage is a check box: it needs 100 %, welding included', () => {
     assert.deepEqual(sug([T1()], [line({ avancement: 60 })]).suggestions, []);
-    const w = sug([T1()], [line({ phase: 'Phase Soudage', activite: 'Soudure virole', avancement: 60 })]).suggestions;
-    assert.deepEqual(w.map((s) => [s.stage, s.to]), [['welding', 0.6], ['welding', 0.6]]);
+    assert.deepEqual(sug([T1()], [line({ phase: 'Phase Soudage', activite: 'Soudure virole', avancement: 60 })]).suggestions, []);
+    const w = sug([T1()], [line({ phase: 'Phase Soudage', activite: 'Soudure virole', avancement: 100 })]).suggestions;
+    assert.deepEqual(w.map((s) => [s.stage, s.to]), [['welding', 1], ['welding', 1]]);
   });
-  test('part of the quantity only: no done stage, welding scaled by the quantity', () => {
+  test('part of the quantity only: no done stage, welding included', () => {
     const half = [{ rep: '1A', qty: 1, qtyMax: 2 }];
     assert.deepEqual(sug([T1()], [line({ pieces: half })]).suggestions, []);
-    const w = sug([T1()], [line({ phase: 'Phase Soudage', activite: 'Soudure', avancement: 100, pieces: half })]).suggestions;
-    assert.equal(w[0].to, 0.5);
+    assert.deepEqual(sug([T1()], [line({ phase: 'Phase Soudage', activite: 'Soudure', avancement: 100, pieces: half })]).suggestions, []);
   });
   test('only raises: a value already there, or higher, is left alone', () => {
     const t = T1();
@@ -68,9 +68,9 @@ describe('what a report line proposes', () => {
     assert.deepEqual(sug([T1()], [line({ projet: 'SMP' })]).suggestions, []);
     assert.equal(sug([T1()], [line({ projet: 'pap' })]).suggestions.length, 2);
   });
-  test('the latest and highest report wins when two lines name the same part and stage', () => {
-    const r = sug([T1()], [line({ id: 'x', date: '2026-12-02', phase: 'Phase Soudage', activite: 'Soudure', avancement: 40, pieces: [{ rep: '1A' }] }), line({ id: 'y', date: '2026-12-03', reportId: 'khalid:2026-12-03', phase: 'Phase Soudage', activite: 'Soudure', avancement: 70, pieces: [{ rep: '1A' }] })]);
-    assert.deepEqual(r.suggestions.map((s) => s.to), [0.7]);
+  test('one suggestion only when two lines name the same part and stage (an unfinished line adds nothing)', () => {
+    const r = sug([T1()], [line({ id: 'x', date: '2026-12-02', phase: 'Phase Soudage', activite: 'Soudure', avancement: 100, pieces: [{ rep: '1A' }] }), line({ id: 'y', date: '2026-12-03', reportId: 'khalid:2026-12-03', phase: 'Phase Soudage', activite: 'Soudure', avancement: 70, pieces: [{ rep: '1A' }] })]);
+    assert.deepEqual(r.suggestions.map((s) => s.to), [1]);
   });
   test('suggestions already applied or ignored do not come back', () => {
     const first = sug([T1()], [line()]).suggestions;

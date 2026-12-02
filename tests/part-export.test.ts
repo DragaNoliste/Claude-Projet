@@ -80,7 +80,7 @@ describe('export layout', () => {
     const receipts: core.ReceiptDoc[] = [{ v: 1, id: 'r1', project: 'PAP', name: 'BR-001.pdf', type: 'application/pdf', size: 5, by: 'Ali', at: '2026-12-02T09:00:00Z' }];
     const wb = await bytesToWb(await buildPartsWorkbook({ project: 'PAP', weights: W, tanks, sites: new Map([[site.code, site]]), receipts }));
     const ws = wb.getWorksheet('FSA SEAL TANK')!;
-    assert.deepEqual(['AE9', 'AG9'].map((a) => ws.getCell(a).value), ['Ali', 'BR-001.pdf']);
+    assert.deepEqual(['AE9', 'AG9'].map((a) => ws.getCell(a).value), ['Ali', 'Bon de réception : BR-001.pdf']);
     assert.match(String(ws.getCell('AH9').value), /Omar/);
     assert.match(String(ws.getCell('AI12').value), /Crane — Ali/);
     const s = wb.getWorksheet('Synthèse')!;
@@ -117,6 +117,29 @@ describe('round trip through the importer', () => {
     assert.equal(back.tanks[1].clientTag, 'FSA Seal Tank B2');
     assert.equal(back.tanks[0].clientTag, 'V-55TM01');
     assert.equal(back.tanks[0].drawing, 'M73-01');
+  });
+  test('tag, shop drawing, type and material go to columns B, C, G, H and come back', async () => {
+    const t: TankPartsDoc[] = [{ ...tanks[0], parts: [part('p1', '1A', 'SHELL', 100, {}, { tag: 'V-55TA01', drawing: 'M73-R11', type: 'Sheet', material: 'SA283GR C' }), part('p2', '1B', 'SHELL', 50)] }];
+    const bytes = await buildPartsWorkbook({ project: 'PAP', weights: W, tanks: t });
+    const ws = (await bytesToWb(bytes)).getWorksheet('FSA SEAL TANK')!;
+    assert.deepEqual(['B9', 'C9', 'G9', 'H9'].map((a) => ws.getCell(a).value), ['V-55TA01', 'M73-R11', 'Sheet', 'SA283GR C']);
+    assert.deepEqual(['B10', 'C10'].map((a) => ws.getCell(a).value), ['V-55TM01', 'M73-01'], 'a part without its own tag shows the tank tag and drawing');
+    const back = (await readPartsWorkbook(bytes, 'PAP', 'x.xlsx')).tanks[0].parts;
+    assert.deepEqual([back[0].tag, back[0].drawing, back[0].type, back[0].material], ['V-55TA01', 'M73-R11', 'Sheet', 'SA283GR C']);
+  });
+  test('traceability: last change per part, author and references on the summary', async () => {
+    const t: TankPartsDoc[] = [{ ...tanks[0], parts: [{ ...part('p1', '1A', 'SHELL', 100), upd: { by: 'Karim', at: '2026-12-01T09:00:00.000Z' } }, part('p2', '1B', 'SHELL', 50)] }];
+    const wb = await bytesToWb(await buildPartsWorkbook({ project: 'PAP', weights: W, tanks: t, by: 'Admin' }));
+    const ws = wb.getWorksheet('FSA SEAL TANK')!;
+    assert.match(String(ws.getCell('AJ6').value), /Dernière modification/);
+    assert.match(String(ws.getCell('AJ9').value), /^Karim · /);
+    assert.equal(ws.getCell('AJ10').value, null);
+    const texts: string[] = [];
+    wb.getWorksheet('Synthèse')!.eachRow((r) => texts.push(String(r.getCell(1).value ?? '')));
+    assert.ok(texts.some((x) => x.startsWith('Établi par : Admin')));
+    assert.ok(texts.some((x) => x.includes('EN ISO 3834')));
+    const back = (await readPartsWorkbook(await buildPartsWorkbook({ project: 'PAP', weights: W, tanks: t }), 'PAP', 'x.xlsx')).tanks[0].parts;
+    assert.equal(back.length, 2);
   });
   test('an empty project exports a summary only and never fails', async () => {
     const back = await readPartsWorkbook(await buildPartsWorkbook({ project: 'PAP', weights: W, tanks: [] }), 'PAP', 'x.xlsx');

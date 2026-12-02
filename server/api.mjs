@@ -13,6 +13,18 @@ import { lastChange, record } from './audit.mjs';
 import { publish, subscribe } from './events.mjs';
 import { history } from './history.mjs';
 import { performanceApi } from './performance.mjs';
+import { structureChange } from '../src/core/index.ts';
+
+/** Parts (creation, identity, weight, deletion) are kept for the administrator and the accounts he gave that right to. */
+const mayEditParts = (me) => me.role === 'admin' || (me.role !== 'site' && !!me.can_parts && !!me.can_edit);
+const parse = (s) => {
+  try {
+    return s === null || s === undefined || s === '' ? null : JSON.parse(s);
+  } catch {
+    return Symbol('unreadable'); // not a document: counts as a structural change
+  }
+};
+const PARTS_DENIED = 'Seul l’administrateur (ou un compte autorisé par lui) peut créer, modifier ou supprimer des pièces.';
 
 /** Reference data whose previous version is kept on each overwrite (kv_history). */
 const VERSIONED = /^(nomenclature|progress):/;
@@ -178,6 +190,10 @@ export async function api(req, res, url) {
       // Version check (optional): "X-Base" = version the change was made on ("new" = must not exist yet).
       const base = req.headers['x-base'];
       const cur = q.kvRow.get(key);
+      if (key.startsWith('partprogress:') && !mayEditParts(me)) {
+        const what = structureChange(parse(cur?.value), parse(value));
+        if (what) return send(res, 403, { error: `${PARTS_DENIED} (${what})` });
+      }
       if (base !== undefined && (base === 'new' ? !!cur : !cur || String(cur.updated) !== String(base))) {
         if (!(cur && value !== null && cur.value === value))
           // someone else saved in between: send back their version so that the page can merge
@@ -196,6 +212,10 @@ export async function api(req, res, url) {
     }
     if (m === 'POST' && key === '_bulk') {
       const entries = await json(req);
+      if (!mayEditParts(me)) {
+        const hit = entries.find(([k, v]) => String(k).startsWith('partprogress:') && structureChange(parse(q.kvRow.get(k)?.value), v ?? null));
+        if (hit) return send(res, 403, { error: PARTS_DENIED });
+      }
       tx(() =>
         entries.forEach(([k, v]) => {
           const body = v === null || v === undefined ? '' : JSON.stringify(v);

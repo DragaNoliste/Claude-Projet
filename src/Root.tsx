@@ -56,6 +56,7 @@ export function Root() {
         ? {
             user,
             canEdit: user.canEdit,
+            canParts: user.role === 'admin' || !!user.canParts,
             isAdmin: user.role === 'admin',
             isManager: user.role === 'admin' || user.role === 'manager',
             logout: () => {
@@ -63,7 +64,7 @@ export function Root() {
               void authApi.logout().finally(() => location.reload());
             },
           }
-        : { user: null, canEdit: true, isAdmin: true, isManager: true, logout: () => {} },
+        : { user: null, canEdit: true, canParts: true, isAdmin: true, isManager: true, logout: () => {} },
     [user],
   );
 

@@ -13,6 +13,8 @@ export interface Account {
   role: Role;
   /** may add / modify data (always true for the administrator) */
   canEdit: boolean;
+  /** may create, edit and delete parts: the administrator, and the accounts he gave that right to */
+  canParts?: boolean;
   /** data space (KHALID, NAJIB…) opened at login */
   profile: string | null;
   active: boolean;
@@ -82,6 +84,8 @@ export interface AuthState {
   /** null in browser mode (no server): single local user, full rights */
   user: Account | null;
   canEdit: boolean;
+  /** may create, edit and delete parts (the administrator, or an account he authorised) */
+  canParts: boolean;
   isAdmin: boolean;
   /** manager or administrator: access to the management overview */
   isManager: boolean;
@@ -89,5 +93,5 @@ export interface AuthState {
   /** cloud version under construction: the pages that still need the local server are hidden */
   cloud?: boolean;
 }
-export const AuthContext = createContext<AuthState>({ user: null, canEdit: true, isAdmin: true, isManager: true, logout: () => {} });
+export const AuthContext = createContext<AuthState>({ user: null, canEdit: true, canParts: true, isAdmin: true, isManager: true, logout: () => {} });
 export const useAuth = () => useContext(AuthContext);

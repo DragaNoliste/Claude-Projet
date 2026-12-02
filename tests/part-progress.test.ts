@@ -144,9 +144,9 @@ describe('entry operations', () => {
     assert.ok(!core.editPart(progressed, 'missing', { kg: 1 }).ok);
     assert.ok(!core.editPart(progressed, 'a', { kg: -1 }).ok);
   });
-  test('every stage is done / not done except welding; delivered is not a stage', () => {
-    assert.deepEqual([...core.BINARY_STAGES].sort(), ['assembly', 'bending', 'bevelling', 'cutting', 'ndt', 'painting']);
-    assert.ok(core.isBinaryStage('cutting') && !core.isBinaryStage('welding') && !core.isBinaryStage('delivered'));
+  test('every stage is done / not done, welding included; delivered is not a stage', () => {
+    assert.deepEqual([...core.BINARY_STAGES].sort(), ['assembly', 'bending', 'bevelling', 'cutting', 'ndt', 'painting', 'welding']);
+    assert.ok(core.isBinaryStage('cutting') && core.isBinaryStage('welding') && !core.isBinaryStage('delivered'));
     // a value in between kept from an old file is still counted
     near(core.partFabrication(part('a', 'S', 10, { cutting: 0.5 }), W), 0.05);
   });
@@ -169,5 +169,57 @@ describe('entry operations', () => {
   test('editing an existing line whose repère already repeats in the file is still possible', () => {
     const dup = [part('a', 'Virole', 10), { ...part('b', 'Virole', 10), rep: 'A' }];
     assert.ok(core.editPart(dup, 'b', { kg: 12 }).ok);
+  });
+});
+
+describe('identity fields (tag, shop drawing, type, material)', () => {
+  const base = [part('a', 'Shell', 100), part('b', 'Shell', 50), part('c', 'Bottom', 80)];
+  test('a new part keeps them, trimmed; empty ones are not stored', () => {
+    const r = core.addPart(base, { rep: 'X1', des: 'd', section: 'Shell', qty: 1, kg: 10, tag: ' V-55 ', drawing: 'M73-01', type: 'Sheet', material: '' }, 'x');
+    assert.ok(r.ok);
+    const p = r.ok ? r.parts[3] : null;
+    assert.deepEqual([p?.tag, p?.drawing, p?.type, 'material' in (p ?? {})], ['V-55', 'M73-01', 'Sheet', false]);
+  });
+  test('editing a part changes them and keeps its progress', () => {
+    const progressed = core.setStage(base, ['a'], 'cutting', 1);
+    const r = core.editPart(progressed, 'a', { tag: 'V-1', material: 'SA283GR C' });
+    assert.ok(r.ok);
+    if (r.ok) assert.deepEqual([r.parts[0].tag, r.parts[0].material, r.parts[0].stages.cutting], ['V-1', 'SA283GR C', 1]);
+  });
+  test('completeIdentity fills only empty fields of matching parts and never touches progress', () => {
+    const mine = [{ ...part('a', 'Shell', 100, { welding: 1 }), tag: 'KEEP' }, part('b', 'Shell', 50), part('c', 'Bottom', 80)];
+    const src = [
+      { ...part('s1', 'shell', 1), rep: 'A', tag: 'OTHER', drawing: 'D1', type: 'Sheet', material: 'M1' },
+      { ...part('s2', 'Shell', 1), rep: 'B', tag: 'T2', type: 'Plate' },
+      { ...part('s3', 'Roof', 1), rep: 'C', tag: 'NO' },
+    ];
+    const r = core.completeIdentity(mine, src);
+    assert.equal(r.filled, 2);
+    assert.deepEqual([r.parts[0].tag, r.parts[0].drawing, r.parts[0].material, r.parts[0].stages.welding, r.parts[0].kg], ['KEEP', 'D1', 'M1', 1, 100]);
+    assert.deepEqual([r.parts[1].tag, r.parts[1].type], ['T2', 'Plate']);
+    assert.equal(r.parts[2].tag, undefined);
+    assert.equal(mine[1].tag, undefined, 'the input is not mutated');
+  });
+});
+
+describe('traceability stamps (ISO 9001 §8.5.2)', () => {
+  const stamp = { by: 'Karim', at: '2026-12-02T08:00:00.000Z' };
+  test('only the lines that really changed get the stamp', () => {
+    const parts = [part('a', 'Shell', 100), part('b', 'Shell', 50, { cutting: 1 })];
+    const out = core.setStage(parts, ['a', 'b'], 'cutting', 1, stamp);
+    assert.deepEqual(out[0].upd, stamp);
+    assert.equal(out[1], parts[1]); // already at 100 %: same line, no stamp, no noise
+  });
+  test('a stamped edit does not count as a structural change', () => {
+    const before = { v: 1, project: 'P', code: 'T', clientTag: '', name: 'T', group: 'G', drawing: '', parts: [part('a', 'Shell', 100)] } as unknown as core.TankPartsDoc;
+    const after = { ...before, parts: core.setStage(before.parts, ['a'], 'cutting', 1, stamp) } as core.TankPartsDoc;
+    assert.equal(core.structureChange(before, after), null);
+  });
+  test('stamp on add, edit and note', () => {
+    const added = core.addPart([], { rep: 'X1', des: 'Plate', section: 'Shell', qty: 1, kg: 10 }, 'x1', stamp);
+    assert.ok(added.ok && added.parts[0].upd?.by === 'Karim');
+    const noted = core.setNote(added.ok ? added.parts : [], 'x1', 'à vérifier', stamp);
+    assert.equal(noted[0].note, 'à vérifier');
+    assert.deepEqual(noted[0].upd, stamp);
   });
 });
