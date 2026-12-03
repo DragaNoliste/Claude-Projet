@@ -13,6 +13,7 @@ import { lastChange, record } from './audit.mjs';
 import { publish, subscribe } from './events.mjs';
 import { history } from './history.mjs';
 import { performanceApi } from './performance.mjs';
+import { schedule } from './schedule.mjs';
 import { structureChange } from '../src/core/index.ts';
 
 /** Parts (creation, identity, weight, deletion) are kept for the administrator and the accounts he gave that right to. */
@@ -75,6 +76,9 @@ export async function api(req, res, url) {
 
   // Performance: planning, forecast, hours, costs, productivity (phase 4)
   if (kind === 'performance') return performanceApi(req, res, me);
+
+  // Planning (Primavera style, local mode): its own rights (declare / confirm), see schedule.mjs
+  if (kind === 'schedule') return schedule(req, res, me, parts.slice(1));
 
   // Tanks: one identity per tank across reports, follow-up files, parts lists and photos (phase 2).
   if (kind === 'tanks') return tanks(req, res, me, parts.slice(1));
@@ -190,6 +194,7 @@ export async function api(req, res, url) {
       // Version check (optional): "X-Base" = version the change was made on ("new" = must not exist yet).
       const base = req.headers['x-base'];
       const cur = q.kvRow.get(key);
+      if (key.startsWith('schedule:')) return send(res, 403, { error: 'Le planning se modifie par /api/schedule.' });
       if (key.startsWith('partprogress:') && !mayEditParts(me)) {
         const what = structureChange(parse(cur?.value), parse(value));
         if (what) return send(res, 403, { error: `${PARTS_DENIED} (${what})` });
@@ -212,6 +217,7 @@ export async function api(req, res, url) {
     }
     if (m === 'POST' && key === '_bulk') {
       const entries = await json(req);
+      if (entries.some(([k]) => String(k).startsWith('schedule:')) && me.role !== 'admin') return send(res, 403, { error: 'Le planning se modifie par /api/schedule.' });
       if (!mayEditParts(me)) {
         const hit = entries.find(([k, v]) => String(k).startsWith('partprogress:') && structureChange(parse(q.kvRow.get(k)?.value), v ?? null));
         if (hit) return send(res, 403, { error: PARTS_DENIED });
