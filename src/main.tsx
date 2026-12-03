@@ -2,6 +2,9 @@ import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { Root } from './Root';
+import { applyTheme, currentTheme } from './shared/theme';
+
+applyTheme(currentTheme()); // before the first paint: no flash of the wrong theme
 
 const root = createRoot(document.getElementById('root')!);
 const show = (Screen: ComponentType) =>

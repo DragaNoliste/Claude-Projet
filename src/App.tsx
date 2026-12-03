@@ -14,6 +14,7 @@ import { PreviewPane } from './features/photos/PreviewPane';
 import { BulkPanel, DetailsPanel, type Clipboard } from './features/photos/DetailsPanel';
 import { HistoryModal, ShortcutsModal, TaskLibraryModal } from './features/photos/Modals';
 import { Button, Icon, Panel, toast, Toaster } from './shared/ui';
+import { ThemeToggle } from './shared/theme';
 import { exportAsFiles, exportAsZip } from './features/photos/exporter';
 import { isEditableTarget } from './shared/utils';
 import { useAuth } from './features/account/auth';
@@ -362,6 +363,7 @@ export default function App() {
             </nav>
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              <ThemeToggle className="mr-1" />
               <Button variant="ghost" icon="plus" onClick={() => void createNew()} title="Nouveau projet" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
                 <span className="hidden 2xl:inline">Nouveau</span>
               </Button>

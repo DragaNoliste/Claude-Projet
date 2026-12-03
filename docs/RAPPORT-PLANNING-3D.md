@@ -9,13 +9,15 @@ Branche : `feature/planning-3d` (dossier de travail `Controle-Production-plannin
 
 **C. Vue 3D** : bouton « Vue 3D » dans la fiche réservoir. Modèle paramétrique, repères liés automatiquement aux éléments, correction par l'admin (« Fiche géométrie et liaison »). Animation par dates de livraison réelles (apparition glissée contour rouge puis acier, fantômes filaires, couleur d'étape pour la fabrication), lecture/pause, recommencer, frise des semaines cliquable, caméra auto qui s'arrête quand on tourne, coupe, étiquettes, filtre par étape, mode Prévision (plan du Planning), HUD (projet, repère, semaine, % livré au poids, repères livrés/total, étape en cours). Respecte `prefers-reduced-motion`.
 
+**Thème clair / sombre** (d'après la vidéo de référence) : bouton rond soleil/lune en haut à droite. Mêmes couleurs (marine et rouge-orangé), cartes arrondies en verre translucide, onglets en pilules, fond dégradé. Le choix est gardé dans le navigateur ; la première visite suit le réglage du système. Fichiers : `src/index.css`, `src/shared/theme.tsx`, `src/main.tsx`, `src/App.tsx`. La scène 3D reste sombre dans les deux thèmes. Captures : `theme-clair.jpg`, `theme-sombre.jpg`. Pas fait : le rail d'icônes à gauche de la vidéo (la navigation reste en haut).
+
 ## Ce qui reste
 - Import MS Project XML / Primavera XER : à faire.
 - Plan calé sur la date de début réelle du projet (voir « Limite connue » dans `DECISIONS-PLANNING-3D.md`).
 - Essai sur tablette réelle non fait (contrôles OrbitControls tactiles prévus).
 
 ## Vérifications
-- `npm run typecheck` : OK. `npm test` : 273 réussis, 0 échec (dont `core-vs-2.6.0`). `npm run build` : OK.
+- `npm run typecheck` : OK. `npm run build` : OK. `npm test` : tout passe, sauf 4 tests qui comparent l'application au classeur Excel W48 (`part-progress-w48`, `cloud-backup`). Ils échouent aussi sur le dossier principal sans mes changements : le classeur `Suivi_DAvancement_PAP-W48-Rev03.xlsm` a été modifié aujourd'hui à 17:31. `core-vs-2.6.0` passe.
 - Navigateur (127.0.0.1:5181, base de développement) : pas d'erreur dans la console ; Gantt, Suivi projet et Vue 3D vérifiés. Captures dans `docs/captures-planning-3d/` (gantt.jpg, suivi-projet.jpg, vue-3d.jpg).
 - Les processus des ports 5180 et 5181 sont arrêtés.
 

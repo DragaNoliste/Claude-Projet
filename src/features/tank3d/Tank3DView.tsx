@@ -236,7 +236,7 @@ function Viewer({ data, project, isAdmin, reload }: { data: Data; project: strin
 
   return (
     <div className="space-y-3">
-      <div className="relative overflow-hidden rounded-lg border border-navy-700 bg-[#0b0f2c]" style={{ height: 'min(68vh, 640px)' }}>
+      <div className="tank3d-stage relative overflow-hidden rounded-xl border border-navy-700 bg-[#0b0f2c]" style={{ height: 'min(68vh, 640px)' }}>
         <div ref={host} className="absolute inset-0" aria-label={`Vue 3D du réservoir ${doc.name}`} role="img" />
         {!ready && <p className="absolute inset-0 grid place-items-center text-sm text-slate-400">Chargement de la 3D…</p>}
         {/* labels with a leader line */}
