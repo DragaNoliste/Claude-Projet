@@ -84,6 +84,39 @@ describe('model', () => {
   });
 });
 
+describe('colours, four states, positions', () => {
+  test('colours: stable, distinct, well formed', () => {
+    const cs = Array.from({ length: 60 }, (_, i) => core.partColor(i));
+    assert.ok(cs.every((c) => /^#[0-9a-f]{6}$/.test(c)));
+    assert.equal(new Set(cs).size, 60);
+    assert.equal(core.partColor(7), core.partColor(7));
+  });
+  test('centre of an element: a point at angle a, radius r is (r·cos a, y, −r·sin a)', () => {
+    const [x, y, z] = core.placeCenter({ shape: 'wall', r: 5, y0: 0, y1: 2, a0: 0, a1: Math.PI / 2 }, 5);
+    assert.ok(Math.abs(x - 5 * Math.cos(Math.PI / 4)) < 1e-9 && Math.abs(z + 5 * Math.sin(Math.PI / 4)) < 1e-9);
+    assert.equal(y, 1);
+    assert.deepEqual(core.placeCenter({ shape: 'cone', r: 5, y: 10, h: 2, a0: 0, a1: 6 }, 5), [0, 11, 0]);
+  });
+  const st = (d: string) => ({ by: 'A', at: `${d}T08:00:00.000Z` });
+  const ps = [
+    part('a', 'Shell', 'x', 100, { qty: 2, delivered: 1, upd: st('2026-11-02') }),
+    part('b', 'Shell', 'x', 100, { qty: 4, delivered: 0.5 }),
+    part('c', 'Shell', 'x', 100, { qty: 1 }),
+    part('d', 'Shell', 'x', 100, { qty: 1 }),
+  ];
+  test('livré / partiel / à venir / manque, and the shares', () => {
+    const del = core.deliveryDates(ps, 'T', [], '2026-12-01');
+    const a = core.statusAt(ps, del, '2026-12-01', { due: '2026-12-31', partialFrom: '2026-12-01' });
+    assert.deepEqual([...a.status.values()], ['livre', 'partiel', 'avenir', 'avenir']);
+    assert.equal(a.partShare, 0.25);
+    assert.equal(a.qtyShare, (2 + 4 * 0.5) / 8);
+    const b = core.statusAt(ps, del, '2026-12-01', { due: null, partialFrom: '2026-12-01' });
+    assert.equal(b.counts.manque, 2);
+    const c = core.statusAt(ps, del, '2026-11-20', { due: '2026-11-10', partialFrom: '2026-12-01' });
+    assert.deepEqual([...c.status.values()], ['livre', 'manque', 'manque', 'manque']);
+  });
+});
+
 describe('timeline and delivered share', () => {
   const stamp = (d: string) => ({ by: 'Ali', at: `${d}T08:00:00.000Z` });
   const delivered = tank.map((p) => (['f1', 'f2', 's1', 's2'].includes(p.id) ? { ...p, delivered: 1, upd: p.id.startsWith('f') ? stamp('2026-11-02') : p.id === 's1' ? stamp('2026-11-10') : undefined } : p));

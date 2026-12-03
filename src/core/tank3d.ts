@@ -348,3 +348,80 @@ export const linkedShare = (parts: readonly PartLine[], m: Model) => {
   const shown = new Set(m.elements.map((e) => e.partId));
   return tot ? parts.filter((p) => shown.has(p.id)).reduce((s, p) => s + p.kg, 0) / tot : 1;
 };
+
+// ------------------------------------------------------------------ colours, four states, positions (legend, missing markers)
+/** Distinct, stable colour of the part number `index` (golden angle on the hue), as #rrggbb. */
+export function partColor(index: number): string {
+  const h = ((index * 137.508) % 360) / 360;
+  const s = 0.7;
+  const l = 0.55;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h * 12) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+/** Centre of an element in scene metres: x east, y up, z south (a point at angle a, radius r is (r·cos a, y, −r·sin a)). */
+export function placeCenter(p: Placement, radius: number): [number, number, number] {
+  const at = (r: number, a: number, y: number): [number, number, number] => [r * Math.cos(a), y, -r * Math.sin(a)];
+  switch (p.shape) {
+    case 'sector':
+      return at((p.r0 + p.r1) / 2, (p.a0 + p.a1) / 2, p.y);
+    case 'wall':
+      return at(p.r, (p.a0 + p.a1) / 2, (p.y0 + p.y1) / 2);
+    case 'ring':
+    case 'platform':
+      return at(p.r, (p.a0 + p.a1) / 2, p.y);
+    case 'cone':
+    case 'dome':
+      return [0, p.y + p.h / 2, 0];
+    case 'pipe':
+      return at(radius + p.length / 2, p.angle, p.y);
+    case 'ladder':
+      return at(radius + 0.3, p.angle, (p.y0 + p.y1) / 2);
+    case 'baffle':
+      return [0, (p.y0 + p.y1) / 2, 0];
+  }
+}
+
+export type PartStatus = 'livre' | 'partiel' | 'manque' | 'avenir';
+export interface StatusSnapshot {
+  status: Map<string, PartStatus>;
+  counts: Record<PartStatus, number>;
+  /** share of the quantity delivered (sum of qty × delivered) */
+  qtyShare: number;
+  /** share of the number of parts fully delivered */
+  partShare: number;
+}
+
+/**
+ * The four states of a part at a date:
+ *  LIVRÉ (delivered by that date, or forecast by it), PARTIEL (partly delivered, from `partialFrom`),
+ *  À VENIR (not delivered, its planned date `due` is still ahead), MANQUE (not delivered and the planned date is past or unknown).
+ */
+export function statusAt(parts: readonly PartLine[], deliveries: readonly Delivery[], date: string, opts: { due: string | null; partialFrom?: string }): StatusSnapshot {
+  const at = new Map(deliveries.map((d) => [d.partId, d]));
+  const status = new Map<string, PartStatus>();
+  const counts: Record<PartStatus, number> = { livre: 0, partiel: 0, manque: 0, avenir: 0 };
+  let qty = 0;
+  let got = 0;
+  for (const p of parts) {
+    const d = at.get(p.id);
+    const q = p.qty || 1;
+    qty += q;
+    let s: PartStatus;
+    if (d?.date && d.date <= date) {
+      s = 'livre';
+      got += q;
+    } else if (p.delivered > 0 && p.delivered < 0.999 && date >= (opts.partialFrom ?? '0000-00-00')) {
+      s = 'partiel';
+      got += q * p.delivered;
+    } else s = opts.due && opts.due > date ? 'avenir' : 'manque';
+    status.set(p.id, s);
+    counts[s]++;
+  }
+  return { status, counts, qtyShare: qty ? got / qty : 0, partShare: parts.length ? counts.livre / parts.length : 0 };
+}

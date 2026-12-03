@@ -1,5 +1,6 @@
-import { StrictMode, type ComponentType } from 'react';
+﻿import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/manrope';
 import './index.css';
 import { Root } from './Root';
 import { applyTheme, currentTheme } from './shared/theme';
@@ -18,3 +19,4 @@ const show = (Screen: ComponentType) =>
 // served by the local server, does not include it.
 if (import.meta.env.MODE === 'cloud') void import('./cloud/CloudRoot').then((m) => show(m.CloudRoot));
 else show(Root);
+

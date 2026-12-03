@@ -20,7 +20,8 @@ import { isEditableTarget } from './shared/utils';
 import { useAuth } from './features/account/auth';
 import { AdminPage, PasswordModal } from './features/account/AdminPage';
 import { ProgressPage } from './features/progress/ProgressPage';
-import { BrandBand, BrandMark } from './shared/Brand';
+import { BrandMark } from './shared/Brand';
+import { Bell, Breadcrumbs, CommandPalette, LivePill, SearchButton, SideRail, useCommandKey, usePendingConfirmations, type NavItem } from './shared/Shell';
 import { TanksPage } from './features/tanks/TanksPage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { ScheduleApp } from './features/schedule/ScheduleApp';
@@ -52,6 +53,8 @@ export default function App() {
   ] as [Mode, string, string][];
   // cloud version: a manager (not administrator) reaches the change history, which is part of the administration page
   if (auth.cloud && auth.isManager && !auth.isAdmin) modes.push(['admin', 'history', 'Historique']);
+  const GROUP: Partial<Record<Mode, NavItem['group']>> = { pilotage: 'project', planning: 'project', suivi: 'project', admin: 'admin' };
+  const navItems: NavItem[] = modes.map(([id, icon, label]) => ({ id, icon, label, group: GROUP[id as Mode] ?? 'main' }));
   const [modeState, setModeState] = useState<Mode>(() => {
     const saved = localStorage.getItem('ipa-mode') as Mode | null;
     return saved && saved !== 'photos' ? saved : auth.isManager && !auth.isAdmin ? 'avancement' : 'rapports';
@@ -67,6 +70,9 @@ export default function App() {
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const live = useLiveState();
+  const [palette, setPalette] = useState(false);
+  useCommandKey(() => setPalette((v) => !v));
+  const pendingCount = usePendingConfirmations(!auth.cloud);
   const setModeRef = useRef(setMode);
   setModeRef.current = setMode;
 
@@ -299,32 +305,43 @@ export default function App() {
 
   return (
     <EquipmentContext.Provider value={users.options}>
-      <div className="flex min-h-screen flex-col">
+      <div className="has-rail flex min-h-screen flex-col">
+        <SideRail
+          items={navItems}
+          current={mode}
+          onPick={(id) => setMode(id as Mode)}
+          badges={{ planning: pendingCount > 0 }}
+          bottom={
+            auth.canEdit ? (
+              <button
+                type="button"
+                className="rail-btn"
+                data-tip={mode === 'photos' ? 'Fermer les photos annotées' : 'Photos annotées'}
+                aria-label="Photos annotées"
+                aria-current={mode === 'photos' ? 'page' : undefined}
+                onClick={() => setMode(mode === 'photos' ? lastMain : 'photos')}
+              >
+                <Icon name="image" className="h-[18px] w-[18px]" />
+              </button>
+            ) : null
+          }
+        />
+        <CommandPalette open={palette} onClose={() => setPalette(false)} items={navItems} onPick={(id) => setMode(id as Mode)} />
         {/* ================================================================ Header */}
-        <header className="sticky top-0 z-30 border-b border-navy-700 bg-navy-950/85 backdrop-blur">
-          <BrandBand />
-          <div className="mx-auto flex max-w-[1800px] items-center gap-3 px-3 py-2.5 sm:px-5">
-            <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-              <BrandMark className="h-9 w-9 shrink-0 rounded-md shadow-md shadow-black/30" />
-              <div className="hidden min-w-0 leading-tight 2xl:block">
-                <h1 className="truncate text-sm font-bold uppercase tracking-[0.14em] text-white">Controle Production</h1>
-                <p className="truncate text-[11px] text-slate-400">
-                  {mode === 'photos' ? (
-                    <>
-                      {project.name || 'Nouveau projet'} ·{' '}
-                      <span className={store.saveState === 'saved' ? 'text-emerald-400/80' : 'text-amber-300/80'}>{store.saveState === 'saved' ? 'Enregistré' : 'Enregistrement…'}</span>
-                    </>
-                  ) : (
-                    <>
-                      Espace {users.current.name}
-                      {!auth.canEdit && <span className="text-sky-300/80"> · lecture seule</span>}
-                    </>
-                  )}
-                </p>
-              </div>
+        <header className="top-bar">
+          <div className="flex items-center gap-3 px-3 py-2 sm:px-4">
+            <BrandMark className="h-8 w-8 shrink-0 rounded-md md:hidden" />
+            <div className="hidden min-w-0 shrink md:block">
+              <Breadcrumbs
+                parts={[
+                  'Controle Production',
+                  modes.find(([m]) => m === mode)?.[2] ?? 'Photos annotées',
+                  mode === 'photos' ? project.name || 'Nouveau projet' : `Espace ${users.current.name}${!auth.canEdit ? ' · lecture seule' : ''}`,
+                ]}
+              />
             </div>
 
-            <div className="flex shrink-0 rounded-md border border-navy-600 bg-navy-900 p-0.5" role="tablist" aria-label="Module">
+            <div className="pill-tabs flex min-w-0 shrink overflow-x-auto rounded-full border border-navy-600 bg-navy-900 p-0.5 md:hidden" role="tablist" aria-label="Module">
               {modes.map(([m, ic, label]) => (
                 <button
                   key={m}
@@ -333,14 +350,12 @@ export default function App() {
                   aria-selected={mode === m}
                   onClick={() => setMode(m)}
                   title={label}
-                  className={`flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-accent text-white' : 'text-slate-300 hover:text-white'}`}
+                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold uppercase tracking-wider transition-colors ${mode === m ? 'bg-accent text-white' : 'text-slate-300 hover:text-white'}`}
                 >
                   <Icon name={ic} className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">{label}</span>
                 </button>
               ))}
             </div>
-
             <nav className={`mx-auto hidden items-center gap-1 ${mode === 'photos' ? '2xl:flex' : ''}`} aria-label="Étapes">
               {steps.map((s, i) => (
                 <div key={s.n} className="flex items-center gap-1">
@@ -363,7 +378,10 @@ export default function App() {
             </nav>
 
             <div className="ml-auto flex shrink-0 items-center gap-1">
+              <SearchButton onClick={() => setPalette(true)} />
+              <LivePill className="mx-1 hidden sm:inline-flex" />
               <ThemeToggle className="mr-1" />
+              <Bell count={pendingCount} onClick={() => setMode('planning')} />
               <Button variant="ghost" icon="plus" onClick={() => void createNew()} title="Nouveau projet" className={`max-sm:px-2 ${mode !== 'photos' ? '!hidden' : ''}`}>
                 <span className="hidden 2xl:inline">Nouveau</span>
               </Button>
@@ -549,7 +567,7 @@ export default function App() {
             title={mode === 'photos' ? 'Fermer les photos annotées' : 'Photos annotées (repère, tâche, export)'}
             aria-label={mode === 'photos' ? 'Fermer les photos annotées' : 'Ouvrir les photos annotées'}
             aria-pressed={mode === 'photos'}
-            className={`group fixed left-0 top-1/2 z-40 flex -translate-y-1/2 items-center gap-2 rounded-r-lg border border-l-0 py-3 pl-2 pr-2.5 shadow-lg shadow-black/40 transition-all ${
+            className={`group fixed left-0 top-1/2 z-40 flex md:hidden -translate-y-1/2 items-center gap-2 rounded-r-lg border border-l-0 py-3 pl-2 pr-2.5 shadow-lg shadow-black/40 transition-all ${
               mode === 'photos' ? 'border-accent bg-accent text-white' : 'border-navy-600 bg-navy-900/95 text-slate-300 hover:border-accent hover:pr-3 hover:text-white'
             }`}
           >
