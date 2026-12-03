@@ -195,6 +195,7 @@ export async function api(req, res, url) {
       const base = req.headers['x-base'];
       const cur = q.kvRow.get(key);
       if (key.startsWith('schedule:')) return send(res, 403, { error: 'Le planning se modifie par /api/schedule.' });
+      if (key.startsWith('tankgeo:') && me.role !== 'admin') return send(res, 403, { error: 'La fiche de géométrie 3D est réservée à l’administrateur.' });
       if (key.startsWith('partprogress:') && !mayEditParts(me)) {
         const what = structureChange(parse(cur?.value), parse(value));
         if (what) return send(res, 403, { error: `${PARTS_DENIED} (${what})` });
@@ -218,6 +219,7 @@ export async function api(req, res, url) {
     if (m === 'POST' && key === '_bulk') {
       const entries = await json(req);
       if (entries.some(([k]) => String(k).startsWith('schedule:')) && me.role !== 'admin') return send(res, 403, { error: 'Le planning se modifie par /api/schedule.' });
+      if (entries.some(([k]) => String(k).startsWith('tankgeo:')) && me.role !== 'admin') return send(res, 403, { error: 'La fiche de géométrie 3D est réservée à l’administrateur.' });
       if (!mayEditParts(me)) {
         const hit = entries.find(([k, v]) => String(k).startsWith('partprogress:') && structureChange(parse(q.kvRow.get(k)?.value), v ?? null));
         if (hit) return send(res, 403, { error: PARTS_DENIED });

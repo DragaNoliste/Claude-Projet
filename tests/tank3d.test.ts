@@ -105,6 +105,13 @@ describe('timeline and delivered share', () => {
     assert.equal(end.deliveredShare, core.figuresOf(delivered, W).delivered);
     assert.equal(end.deliveredParts, 4);
   });
+  test('a partly delivered part counts as on the Avancement page; a forecast part counts whole', () => {
+    const mixed = delivered.map((p) => (p.id === 'r1' ? { ...p, delivered: 0.5 } : p));
+    const d = core.deliveryDates(mixed, 'T1', [], '2026-12-01');
+    assert.equal(core.stateAt(mixed, d, '2099-01-01').deliveredShare, core.figuresOf(mixed, W).delivered);
+    const f = core.forecastDates(mixed, d, '2026-12-01', '2026-12-31');
+    assert.equal(core.stateAt(mixed, f, '2099-01-01').deliveredShare, 1);
+  });
   test('the share grows with the date and states follow the stages', () => {
     const withStage = delivered.map((p) => (p.id === 'r1' ? { ...p, stages: { ...core.emptyStages(), cutting: 1 } } : p));
     const d = core.deliveryDates(withStage, 'T1', [], '2026-12-01');
@@ -136,6 +143,9 @@ describe('timeline and delivered share', () => {
     assert.equal(core.findPartsDoc(docs, { tag: 'v-55 tm01' })!.code, 'T1');
     assert.equal(core.findPartsDoc(docs, { name: 'other' })!.code, 'T2');
     assert.equal(core.findPartsDoc(docs, { tag: 'nope', name: 'nope', no: 'zz' }), null);
+    const wash = [{ code: 'WASH WATER TANK 01', name: 'WASH WATER TANK 01', clientTag: 'V-55TC01' }, { code: 'WASH WATER TANK 02', name: 'WASH WATER TANK 02', clientTag: 'V-55TC02' }];
+    assert.equal(core.findPartsDoc(wash, { tag: 'M76AAR06', name: 'Wash Water Tank', no: '5555-TC01' })!.code, 'WASH WATER TANK 01');
+    assert.equal(core.findPartsDoc(wash, { tag: 'x', name: 'Other Tank', no: '5555-TC01' }), null);
   });
   test('geometry sheet key is stable and safe', () => {
     assert.equal(core.geoKey('PAP', 'FSA Seal Tank A1'), core.geoKey('pap', 'fsa seal tank a1'));

@@ -4,7 +4,7 @@
  * parts list, photos, and the comparison "daily reports vs follow-up file".
  * All figures come from the server (/api/tanks), computed by the shared core.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLive, type LiveEvent } from '../../shared/live';
 import { Button, Icon, inputCls, toast } from '../../shared/ui';
 import { navigate, takeTarget, useNavigation, type NavTarget } from '../../shared/nav';
@@ -15,6 +15,8 @@ import { StatusPill, Thumb } from '../reports/ui';
 import { TankDiagram } from './TankDiagram';
 import { TankPlanning } from '../performance/PerformancePage';
 import { tanksApi, type ReviewItems, type TankList, type TankPage } from './api';
+
+const Tank3DView = lazy(() => import('../tank3d/Tank3DView').then((m) => ({ default: m.Tank3DView })));
 
 const t1 = (v: number) => v.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)} %`);
@@ -330,6 +332,7 @@ function TankView({ id, version, onBack, list }: { id: string; version: number; 
   const [error, setError] = useState('');
   const [stage, setStage] = useState<ProgressKey>('assembly');
   const [onlyWorked, setOnlyWorked] = useState(true);
+  const [view3d, setView3d] = useState(false);
   // another tank: show the loading state (a live refresh of the same tank keeps the page on screen)
   useEffect(() => setT(null), [id]);
   useEffect(() => {
@@ -380,6 +383,9 @@ function TankView({ id, version, onBack, list }: { id: string; version: number; 
           </p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant={view3d ? 'primary' : 'ghost'} icon="chart" onClick={() => setView3d((v) => !v)}>
+            Vue 3D
+          </Button>
           {t.excel && (
             <Button variant="ghost" icon="chart" onClick={() => navigate({ mode: 'avancement' })}>
               Avancement
@@ -402,6 +408,12 @@ function TankView({ id, version, onBack, list }: { id: string; version: number; 
         <Card label="Productivité" value={t.kgPerHour !== null ? `${t1(t.kgPerHour)} kg/h` : '—'} sub="lignes avec repères" />
         <Card label="En attente" value={waiting.filter((l) => l.date === t.lastDate || !t.lastDate).length || t.waiting} sub={`${photos.length} photo(s) de rapport`} warn={t.waiting > 0} />
       </div>
+
+      {view3d && (
+        <Suspense fallback={<p className="p-6 text-sm text-slate-400">Chargement de la vue 3D…</p>}>
+          <Tank3DView project={t.project} tank={{ tag: t.tag, name: t.name, no: t.no }} />
+        </Suspense>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
         <section className="rounded-lg border border-navy-700 bg-navy-900/80 p-4">

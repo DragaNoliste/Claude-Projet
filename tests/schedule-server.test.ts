@@ -88,6 +88,14 @@ describe('server: planning rights', () => {
     assert.equal((await call(admin, 'PUT', k, { v: 1 })).status, 403);
     assert.equal((await call(op, 'POST', '/kv/_bulk', [['schedule:pap', { v: 1 }]])).status, 403);
   });
+  test('the 3D geometry sheet is written by the admin only', async () => {
+    const k = `/kv/${encodeURIComponent('tankgeo:pap:t1')}`;
+    assert.equal((await call(op, 'PUT', k, { v: 1 })).status, 403);
+    assert.equal((await call(boss, 'PUT', k, { v: 1 })).status, 403);
+    assert.equal((await call(op, 'POST', '/kv/_bulk', [['tankgeo:pap:t1', { v: 1 }]])).status, 403);
+    assert.equal((await call(admin, 'PUT', k, { v: 1 })).status, 200);
+    assert.equal((await call(op, 'GET', k)).status, 200);
+  });
   test('an operator declares: it waits to be confirmed', async () => {
     const id = plan.activities[0].id;
     assert.equal((await call(ro, 'POST', '/schedule/PAP/declare', { id, change: { actualStart: '2026-12-07' } })).status, 403);

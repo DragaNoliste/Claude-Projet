@@ -285,9 +285,12 @@ export function stateAt(parts: readonly PartLine[], deliveries: readonly Deliver
     const d = at.get(p.id);
     if (d?.date && d.date <= date) {
       states.set(p.id, 'delivered');
-      del += p.kg * p.delivered;
+      del += p.kg * (p.delivered >= 0.999 ? p.delivered : 1); // a part forecast for this date counts as whole
       n++;
-    } else states.set(p.id, Object.values(p.stages).some((v) => v > 0) ? 'fabricating' : 'pending');
+    } else {
+      if (d && d.date === null) del += p.kg * p.delivered; // partly delivered, no date: counted like the Avancement page
+      states.set(p.id, Object.values(p.stages).some((v) => v > 0) ? 'fabricating' : 'pending');
+    }
   }
   return { date, states, deliveredShare: kg ? del / kg : 0, deliveredParts: n, total: parts.length };
 }
@@ -327,7 +330,14 @@ export function currentStageOfTank(parts: readonly PartLine[], w: StageWeights):
 /** The part-by-part document of a tank of the tank pages: by client tag, then by name, then by number. */
 export function findPartsDoc<T extends { code: string; name: string; clientTag: string }>(docs: readonly T[], tank: { tag?: string; name?: string; no?: string }): T | null {
   const same = (a: string | undefined, b: string | undefined) => !!a && !!b && norm(a).replace(/\s+/g, '') === norm(b).replace(/\s+/g, '');
-  return docs.find((d) => same(d.clientTag, tank.tag)) ?? docs.find((d) => same(d.name, tank.name)) ?? docs.find((d) => same(d.code, tank.no) || same(d.code, tank.name)) ?? null;
+  const exact = docs.find((d) => same(d.clientTag, tank.tag)) ?? docs.find((d) => same(d.name, tank.name)) ?? docs.find((d) => same(d.code, tank.no) || same(d.code, tank.name));
+  if (exact) return exact;
+  // last resort: the tank number "5555-TC01" ends like the equipment tag "V-55TC01", and the name starts the same
+  const tail = norm(tank.no?.split('-').pop() ?? '').replace(/\s+/g, '');
+  const name = norm(tank.name ?? '').replace(/\s+/g, '');
+  if (tail.length < 3 || !name) return null;
+  const hits = docs.filter((d) => norm(d.clientTag).replace(/\s+/g, '').endsWith(tail) && norm(d.name).replace(/\s+/g, '').startsWith(name));
+  return hits.length === 1 ? hits[0] : null;
 }
 
 /** Parts that could not be linked to an element (for the administrator's list). */
