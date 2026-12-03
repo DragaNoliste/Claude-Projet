@@ -37,3 +37,4 @@ export * from './partsite.ts';
 export * from './partlink.ts';
 export * from './calendar.ts';
 export * from './schedule.ts';
+export * from './tank3d.ts';
