@@ -22,12 +22,14 @@ import { ProgressPage } from './features/progress/ProgressPage';
 import { BrandBand, BrandMark } from './shared/Brand';
 import { TanksPage } from './features/tanks/TanksPage';
 import { PerformancePage } from './features/performance/PerformancePage';
+import { ScheduleApp } from './features/schedule/ScheduleApp';
+import { TrackingPage } from './features/schedule/TrackingPage';
 import { useNavigation, type NavTarget } from './shared/nav';
 import { useLiveState } from './shared/live';
 import { HistoryPanel } from './features/account/HistoryPanel';
 
 type LeftTab = 'project' | 'style' | 'export';
-type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'admin';
+type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'planning' | 'suivi' | 'admin';
 
 export default function App() {
   const auth = useAuth();
@@ -43,6 +45,8 @@ export default function App() {
     ['reservoirs', 'layers', 'Réservoirs'],
     ['avancement', 'chart', 'Avancement'],
     ['pilotage', 'gauge', 'Pilotage'],
+    ['planning', 'list', 'Planning'],
+    ['suivi', 'chart', 'Suivi projet'],
     ...(auth.isAdmin && auth.user ? ([['admin', 'shield', 'Administration']] as [Mode, string, string][]) : []),
   ] as [Mode, string, string][];
   // cloud version: a manager (not administrator) reaches the change history, which is part of the administration page
@@ -409,6 +413,14 @@ export default function App() {
         ) : mode === 'pilotage' ? (
           <div className="flex-1">
             <PerformancePage />
+          </div>
+        ) : mode === 'planning' ? (
+          <div className="flex-1">
+            <ScheduleApp />
+          </div>
+        ) : mode === 'suivi' ? (
+          <div className="flex-1">
+            <TrackingPage />
           </div>
         ) : mode === 'avancement' ? (
           <div className="flex-1">

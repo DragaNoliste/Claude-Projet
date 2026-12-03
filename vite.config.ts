@@ -32,13 +32,16 @@ const hostingHeaders = (): Plugin => ({
 
 export default defineConfig(({ mode }) => {
   const cloud = mode === 'cloud';
-  const proxy: Record<string, string> = cloud ? {} : { '/api': 'http://localhost:5173' };
+  // VITE_PORT / API_TARGET: only for trials on another port (default behaviour unchanged)
+  const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+  const proxy: Record<string, string> = cloud ? {} : { '/api': env.API_TARGET || 'http://localhost:5173' };
+  const devPort = Number(env.VITE_PORT) || (cloud ? 5175 : 5174);
   return {
     plugins: [react(), tailwindcss(), ...(cloud ? [hostingHeaders()] : [])],
     // Relative base so the production build (dist/) can be opened from any folder.
     base: './',
     build: { outDir: cloud ? 'dist-cloud' : 'dist' },
-    server: { port: cloud ? 5175 : 5174, strictPort: true, open: false, proxy },
-    preview: { port: cloud ? 5175 : 5174, strictPort: true, proxy },
+    server: { port: devPort, strictPort: true, open: false, proxy },
+    preview: { port: devPort, strictPort: true, proxy },
   };
 });

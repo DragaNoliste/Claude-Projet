@@ -10,8 +10,8 @@
  * Everything is computed in working-day ordinals (calendar.ts), so the arithmetic is plain integers.
  */
 import { addDays, fromISO } from './dates.ts';
-import { cleanCalendar, dateOfOrd, DEFAULT_CALENDAR, isWorkday, nextWorkday, ordOf, type WorkCalendar } from './calendar.ts';
-import type { StageKey } from './partprogress.ts';
+import { addWorkdays, cleanCalendar, dateOfOrd, DEFAULT_CALENDAR, isWorkday, nextWorkday, ordOf, type WorkCalendar } from './calendar.ts';
+import type { StageKey } from './progress.ts';
 
 export type LinkType = 'FS' | 'SS' | 'FF' | 'SF';
 export const LINK_TYPES: readonly LinkType[] = ['FS', 'SS', 'FF', 'SF'];
@@ -390,12 +390,14 @@ const STEPS: { key: StageRef; code: string; name: string; days: number; crew: nu
   { key: 'delivery', code: 'LIV', name: 'Livraison', days: 1, crew: 2 },
 ];
 /** Activities of one tank, linked finish-to-start, durations scaled by the weight of the tank (20 t = the base durations). */
-export function tankActivities(tank: TankInput): Activity[] {
+export function tankActivities(tank: TankInput, n = 0, startNoEarlier?: string): Activity[] {
   const k = Math.min(3, Math.max(0.5, tank.kg / 20000));
   const slug = tank.code.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'T';
+  const short = `T${String(n + 1).padStart(2, '0')}`;
   return STEPS.map((s, i) => ({
     id: `${slug}:${s.code}`,
-    code: `${slug}-${s.code}`,
+    code: `${short}-${s.code}`,
+    ...(i === 0 && startNoEarlier ? { startNoEarlier } : {}),
     name: `${s.name} · ${tank.name}`,
     tank: tank.code,
     duration: s.key === 'delivery' ? 1 : Math.max(1, Math.round(s.days * k)),
@@ -405,9 +407,15 @@ export function tankActivities(tank: TankInput): Activity[] {
   }));
 }
 
+const WAVE = 8;
+const WAVE_GAP = 8;
+const addWorkdaysTo = addWorkdays;
 /** First version of a project schedule: one chain of workshop activities per tank, all starting at the project start. */
 export function defaultSchedule(project: string, tanks: readonly TankInput[], projectStart: string, contractEnd?: string): ScheduleDoc {
-  return { v: 1, project, calendar: { ...DEFAULT_CALENDAR }, projectStart, contractEnd, activities: tanks.flatMap(tankActivities), log: [] };
+  // tanks start in waves of WAVE tanks, one wave every WAVE_GAP working days (a workshop does not start 57 tanks on day 1)
+  const cal = DEFAULT_CALENDAR;
+  const activities = tanks.flatMap((t, i) => tankActivities(t, i, Math.floor(i / WAVE) ? addWorkdaysTo(cal, projectStart, Math.floor(i / WAVE) * WAVE_GAP) : undefined));
+  return { v: 1, project, calendar: { ...cal }, projectStart, contractEnd, activities, log: [] };
 }
 
 /** Progress of each stage-linked activity from the part-by-part figures of its tank (same numbers as the Avancement page). */
