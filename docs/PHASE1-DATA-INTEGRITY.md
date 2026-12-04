@@ -108,3 +108,6 @@ Other tables: `projects` (photo annotator), `accounts`, `sessions`, `blobs`, `kv
 
 ## 9. Verification
 `npm run typecheck` OK, `npm run build` OK, `npm test` 226 tests (19 new): one run showed 3 failing tests, the next run 0 failed; the earlier known failures compare the app with the W48 Excel workbook, which changed on 3 Dec, so they depend on the machine state. I did not re-run the Pilotage page in the browser after the cost-display change.
+
+## 10. Applied after your go-ahead (decision 1, 3 Dec 2026)
+The client tags of two PAP part documents were corrected in the live database: "Gypsum Slurry Tank  03" V-55TA02 → V-55TA03 and "WEAK FSA Seal TANK A4" V-55TN05 → V-55TN04. Backup first: `Sauvegardes/annotator-avant-phase1-tags.db` (full copy). The previous version of each document is in `kv_history` and the change is in the audit log (\Claude (phase 1)\), so it can be restored from the history screen. After: duplicated tags 3 → 1 (only the Excel TG01 left), unmatched equipment 15 → 9, the tonnes gap is unchanged (362.1 t) because those two tanks cancelled out.
