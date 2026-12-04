@@ -166,6 +166,10 @@ export async function readDailyWorkbook(file: File): Promise<ImportPreview> {
           }
           r.effectif[m] = cur;
         }
+        // The hours of an imported day are those of the file. A new report is "automatic" by default, which would silently
+        // recompute the effectif from the activity lines at the next edit (hours change after the import): keep the file's
+        // people as entered. The user can still switch the automatic calculation on in the report.
+        if (Object.values(r.effectif).some((row) => Object.values(row).some((v) => (v[0] || 0) + (v[1] || 0) > 0))) r.autoEffectif = false;
         // map file project names to the report blocks (case-insensitive)
         const proj = (x: string) => s.reportProjects.find((y) => norm(y) === norm(x)) ?? x;
         r.activities = p.acts.map((a) => ({ ...a, projet: proj(a.projet) }));

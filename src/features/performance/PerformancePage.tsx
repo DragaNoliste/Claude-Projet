@@ -237,8 +237,17 @@ function ProjectCard({ x, cur, seesCosts, selected, onSelect }: { x: ProjectPerf
         {seesCosts && x.cost && (
           <div>
             <p className="text-[10.5px] uppercase tracking-wider text-steel">Coût main-d’œuvre</p>
-            <Budget used={x.cost.amount} budget={x.costBudget} unit={cur} />
-            {x.costAtCompletion !== null && (
+            {x.cost.hoursWithoutRate > 0 && x.cost.amount === 0 ? (
+              <p className="text-[11px] text-amber-300">— aucun taux horaire : coût non calculable ({num(x.cost.hoursWithoutRate)} h sans taux)</p>
+            ) : (
+              <Budget used={x.cost.amount} budget={x.costBudget} unit={cur} />
+            )}
+            {x.cost.hoursWithoutRate > 0 && x.cost.amount > 0 && (
+              <p className="text-[11px] text-amber-300">
+                Partiel : {num(x.cost.hoursWithoutRate)} h sur {num(x.cost.hours)} h sans taux, montant incomplet
+              </p>
+            )}
+            {x.costAtCompletion !== null && x.cost.hoursWithoutRate === 0 && (
               <p className="text-[11px] text-slate-500">
                 À terminaison ≈ {num(x.costAtCompletion)} {cur}
               </p>
