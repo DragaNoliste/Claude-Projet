@@ -94,6 +94,19 @@ describe('site role: what is allowed', () => {
   });
 });
 
+describe('site role: part journey', () => {
+  test('reads the catalogue and parts, records events, cannot change parts or the catalogue', async () => {
+    assert.equal((await admin.req('PUT', '/kv/journeypart%3APAP%3Ap1', { id: 'p1' })).status, 200);
+    assert.equal((await admin.req('PUT', '/kv/journeycat%3APAP', { v: 1 })).status, 200);
+    assert.equal((await site.req('GET', '/kv/journeypart%3APAP%3Ap1')).status, 200);
+    assert.equal((await site.req('GET', '/kv?prefix=journeyev%3APAP%3A')).status, 200);
+    assert.equal((await site.req('PUT', '/kv/journeyev%3APAP%3Ae1', { id: 'e1' })).status, 200);
+    assert.equal((await site.req('PUT', '/kv/journeypart%3APAP%3Ap1', { id: 'hacked' })).status, 403);
+    assert.equal((await site.req('PUT', '/kv/journeycat%3APAP', { v: 2 })).status, 403);
+    assert.equal((await site.req('DELETE', '/kv/journeypart%3APAP%3Ap1')).status, 403);
+  });
+});
+
 describe('site role: everything else is refused', () => {
   const refused = async (method: string, p: string, body?: unknown) => {
     const r = await site.req(method, p, body);
@@ -162,6 +175,6 @@ describe('site role: live events are limited', () => {
     await new Promise((res) => setTimeout(res, 500));
     ctrl.abort();
     await reading;
-    assert.deepEqual(events.map((e) => e.key), ['partprogress:pap:t2']);
+    assert.deepEqual(events.map((e) => e.key).filter((k) => !k.startsWith('journey')), ['partprogress:pap:t2']);
   });
 });

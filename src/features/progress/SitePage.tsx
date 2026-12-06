@@ -12,6 +12,7 @@ import { useAuth } from '../account/auth';
 import { useLive, type LiveEvent } from '../../shared/live';
 import { BrandMark } from '../../shared/Brand';
 import { Button, Icon, inputCls, Modal, toast } from '../../shared/ui';
+import { JourneyDaySection } from '../journey/JourneyDay';
 import {
   DEFAULT_STAGE_WEIGHTS,
   RECEIPT_MAX_BYTES,
@@ -620,7 +621,12 @@ export function SitePage() {
         </Button>
       </header>
       <main className="mx-auto w-full max-w-[1800px] flex-1 p-3 sm:p-5">
-        {projects === null ? <p className="text-sm text-slate-400">Chargement…</p> : project ? <SitePanel project={project} tanks={tanks} weights={weights} canEdit={auth.canEdit} who={who} /> : <p className="rounded-lg border border-navy-700 p-6 text-sm text-slate-400">Aucun projet n’est encore chargé.</p>}
+        {projects === null ? <p className="text-sm text-slate-400">Chargement…</p> : project ? (
+          <div className="space-y-4">
+            <SitePanel project={project} tanks={tanks} weights={weights} canEdit={auth.canEdit} who={who} />
+            <JourneyDaySection projects={[project]} date={new Date().toISOString().slice(0, 10)} readOnly={!auth.canEdit} />
+          </div>
+        ) : <p className="rounded-lg border border-navy-700 p-6 text-sm text-slate-400">Aucun projet n’est encore chargé.</p>}
       </main>
     </div>
   );

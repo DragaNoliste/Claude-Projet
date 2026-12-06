@@ -291,9 +291,98 @@ export function dayQuestions(parts: JourneyPart[], events: JourneyEvent[], date:
   return out;
 }
 
-/** First day a part can be worked: its own since, otherwise its first entry, otherwise 	oday. */
+/** First day a part can be worked: its own since, otherwise its first entry, otherwise today. */
 export function startOf(part: JourneyPart, events: JourneyEvent[], today: string): string {
   if (part.since) return part.since;
   const first = live(events, part.id).map((e) => e.date).sort()[0];
   return first ?? today;
+}
+
+// ------------------------------------------------------------------ Roll-up (dashboards, export)
+export interface JourneyRollup {
+  /** equipment name, or "" for the whole project */
+  equipment: string;
+  parts: number;
+  pieces: number;
+  /** pieces that went through the LAST operation of their route */
+  finished: number;
+  /** pieces waiting for an operation right now (previous one finished) */
+  waiting: number;
+  /** longest wait of any piece right now, in days */
+  longestWait: number;
+  /** known weight of the pieces (parts without a unit weight are left out, never guessed) */
+  kg: number;
+  /** share of the parts with a unit weight, 0..1: tells how far to trust `progress` as a weight share */
+  kgCoverage: number;
+  /** 0..1: progress weighted by kg when every part has a weight, otherwise by number of pieces */
+  progress: number;
+}
+
+function rollOne(equipment: string, parts: JourneyPart[], events: JourneyEvent[], catalogue: OperationDef[], today: string): JourneyRollup {
+  let pieces = 0;
+  let finished = 0;
+  let waiting = 0;
+  let longestWait = 0;
+  let kg = 0;
+  let withKg = 0;
+  for (const p of parts) {
+    pieces += p.qty;
+    const d = doneByOp(p, events);
+    finished += d[p.route[p.route.length - 1]] ?? 0;
+    if (p.unitKg) {
+      kg += p.unitKg * p.qty;
+      withKg++;
+    }
+    for (const t of timing(p, events, today, startOf(p, events, today))) {
+      // a part never touched is not "waiting": only parts in progress count
+      if (!live(events, p.id).some((e) => e.kind === 'work')) break;
+      waiting += t.waitingPieces;
+      longestWait = Math.max(longestWait, t.waitingNow);
+    }
+  }
+  const byKg = parts.length > 0 && withKg === parts.length;
+  let num = 0;
+  let den = 0;
+  for (const p of parts) {
+    const w = byKg ? p.unitKg! * p.qty : p.qty;
+    num += w * partProgress(p, events, catalogue);
+    den += w;
+  }
+  return { equipment, parts: parts.length, pieces, finished, waiting, longestWait, kg: Math.round(kg * 10) / 10, kgCoverage: parts.length ? withKg / parts.length : 0, progress: den ? num / den : 0 };
+}
+
+/** One line per equipment (sorted by name), then the whole project as the last line (equipment ""). */
+export function journeyRollup(parts: JourneyPart[], events: JourneyEvent[], catalogue: OperationDef[], today: string): JourneyRollup[] {
+  const names = [...new Set(parts.map((p) => p.equipment))].sort((a, b) => a.localeCompare(b, 'fr'));
+  return [...names.map((n) => rollOne(n, parts.filter((p) => p.equipment === n), events, catalogue, today)), rollOne('', parts, events, catalogue, today)];
+}
+
+// ------------------------------------------------------------------ Import of parts lists
+/** What a parts list (Excel, or the tanks already loaded in the app) provides for one part card. */
+export interface PartDraft {
+  equipment: string;
+  rep: string;
+  des: string;
+  qty: number;
+  unitKg?: number;
+  dims?: PartDims;
+}
+
+/** Part cards from drafts: ids are stable (project + equipment + rep) so a second import updates instead of duplicating. */
+export function partsFromDrafts(project: string, drafts: PartDraft[], route: string[]): { parts: JourneyPart[]; issues: string[] } {
+  const issues: string[] = [];
+  const parts: JourneyPart[] = [];
+  const seen = new Set<string>();
+  drafts.forEach((d, i) => {
+    const equipment = d.equipment.trim();
+    const rep = d.rep.trim();
+    if (!equipment || !rep) return void issues.push(`Ligne ${i + 1} ignorée : équipement ou repère manquant.`);
+    if (!Number.isInteger(d.qty) || d.qty <= 0) return void issues.push(`Repère « ${rep} » (${equipment}) ignoré : quantité invalide.`);
+    const id = `${equipment}-${rep}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    if (seen.has(id)) return void issues.push(`Repère « ${rep} » (${equipment}) en double : seule la première ligne est gardée.`);
+    seen.add(id);
+    const dims = d.dims && (d.dims.length || d.dims.width || d.dims.thickness) ? d.dims : undefined;
+    parts.push({ id, project, equipment, rep, des: d.des.trim(), qty: d.qty, ...(d.unitKg && d.unitKg > 0 ? { unitKg: Math.round(d.unitKg * 100) / 100 } : {}), ...(dims ? { dims } : {}), route: [...route] });
+  });
+  return { parts, issues };
 }

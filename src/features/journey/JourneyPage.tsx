@@ -2,10 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Field, Icon, inputCls, Modal, toast } from '../../shared/ui';
 import { Kpi, SectionTitle } from '../reports/ui';
 import { useEquipmentOptions } from '../spaces/useUsers';
-import { plateKg, routeError, type Catalogue, type JourneyPart, type OperationDef } from '../../core';
+import { journeyRollup, plateKg, routeError, type Catalogue, type JourneyPart, type OperationDef } from '../../core';
 import { uid } from '../../shared/utils';
 import { journeyProjects, projectKey, useJourney, type JourneyStore } from './useJourney';
 import { EntryForm, labelOf, OpChain, partFacts, partName, today } from './JourneyParts';
+import { JourneyImport } from './JourneyImport';
+import { buildJourneyWorkbook, journeyFileName } from './journeyIO';
+import { downloadBlob } from '../photos/exporter';
 
 const KIND_LABEL = { shop: 'Atelier', transit: 'Transport', site: 'Chantier' } as const;
 
@@ -242,6 +245,7 @@ export function JourneyPage() {
   const [edit, setEdit] = useState<JourneyPart | 'new' | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [importing, setImporting] = useState(false);
   const store = useJourney(project);
   useEffect(() => void journeyProjects().then(setKnown).catch(() => {}), [store.parts.length]);
   const projects = useMemo(() => [...new Set([...known, ...options.map((g) => projectKey(g.group)), 'SMP', 'PAP', 'PAT', project])].filter(Boolean).sort(), [known, options, project]);
@@ -254,9 +258,10 @@ export function JourneyPage() {
   const facts = store.parts.map((p) => ({ p, ...partFacts(p, store) }));
   const totalPieces = store.parts.reduce((t, p) => t + p.qty, 0);
   const weighted = store.parts.reduce((t, p) => t + (p.unitKg ? p.unitKg * p.qty : 0), 0);
-  const avgProg = facts.length ? Math.round((facts.reduce((t, x) => t + x.prog, 0) / facts.length) * 100) : 0;
   const waiting = facts.filter((x) => x.waitingNow >= 3).length;
   const today0 = today();
+  const roll = useMemo(() => journeyRollup(store.parts, store.events, store.catalogue.ops, today0), [store.parts, store.events, store.catalogue, today0]);
+  const avgProg = Math.round(roll[roll.length - 1].progress * 100);
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-3 sm:p-5">
@@ -297,10 +302,51 @@ export function JourneyPage() {
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Kpi label="Pièces suivies" value={store.parts.length} sub={`${totalPieces} pièce(s) au total`} />
-            <Kpi label="Avancement moyen" value={`${avgProg} %`} sub="selon le parcours de chaque pièce" hl />
+            <Kpi label="Avancement moyen" value={`${avgProg} %`} sub={roll[roll.length - 1].kgCoverage === 1 && store.parts.length ? 'pondéré par le poids' : 'pondéré par le nombre de pièces'} hl />
             <Kpi label="En attente ≥ 3 j" value={waiting} sub="pièces prêtes mais non travaillées" />
             <Kpi label="Poids connu" value={weighted ? `${(weighted / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} t` : '–'} sub="poids saisi uniquement" />
           </div>
+
+          {roll.length > 2 && (
+            <section className="rounded-lg border border-navy-700 bg-navy-900/80">
+              <SectionTitle>Avancement par équipement</SectionTitle>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead className="text-left text-[11px] uppercase tracking-wider text-steel">
+                    <tr>
+                      <th className="px-4 py-1.5">Équipement</th>
+                      <th className="px-2 py-1.5 text-right">Pièces</th>
+                      <th className="px-2 py-1.5 text-right">Au bout du parcours</th>
+                      <th className="px-2 py-1.5 text-right">En attente</th>
+                      <th className="px-2 py-1.5 text-right">Poids connu</th>
+                      <th className="w-48 px-4 py-1.5">Avancement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {roll.slice(0, -1).map((r) => (
+                      <tr key={r.equipment} className="border-t border-navy-800">
+                        <td className="px-4 py-1.5 font-semibold text-white">{r.equipment}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{r.pieces}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{r.finished}</td>
+                        <td className={`px-2 py-1.5 text-right tabular-nums ${r.longestWait >= 3 ? 'text-amber-300' : ''}`}>{r.waiting ? `${r.waiting} (${r.longestWait} j)` : '–'}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums" title={r.kgCoverage < 1 ? `${Math.round(r.kgCoverage * 100)} % des pièces ont un poids` : undefined}>
+                          {r.kg ? `${r.kg.toLocaleString('fr-FR')} kg${r.kgCoverage < 1 ? ' *' : ''}` : '–'}
+                        </td>
+                        <td className="px-4 py-1.5">
+                          <span className="flex items-center gap-2">
+                            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-navy-700">
+                              <span className="block h-full bg-accent" style={{ width: `${Math.round(r.progress * 100)}%` }} />
+                            </span>
+                            <b className="w-10 text-right tabular-nums text-white">{Math.round(r.progress * 100)} %</b>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           {store.canEdit && (
             <section className="rounded-lg border border-navy-700 bg-navy-900/80">
@@ -316,6 +362,22 @@ export function JourneyPage() {
               right={
                 <div className="flex items-center gap-2">
                   <input aria-label="Rechercher" className={`${inputCls} w-52`} placeholder="Équipement, repère…" value={q} onChange={(e) => setQ(e.target.value)} />
+                  <Button
+                    icon="download"
+                    disabled={!store.parts.length}
+                    onClick={() =>
+                      void buildJourneyWorkbook({ project: store.project, catalogue: store.catalogue, parts: store.parts, events: store.events, today: today0 })
+                        .then((b) => downloadBlob(new Blob([b as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), journeyFileName(store.project, today0)))
+                        .catch((e: Error) => toast(`Export impossible : ${e.message}`, 'error'))
+                    }
+                  >
+                    Excel
+                  </Button>
+                  {store.canEdit && (
+                    <Button icon="upload" onClick={() => setImporting(true)}>
+                      Importer
+                    </Button>
+                  )}
                   {store.canEdit && (
                     <Button variant="primary" icon="plus" onClick={() => setEdit('new')}>
                       Pièce
@@ -391,6 +453,7 @@ export function JourneyPage() {
           </section>
         </>
       )}
+      {importing && <JourneyImport store={store} onClose={() => setImporting(false)} />}
       {edit && <PartModal store={store} part={edit === 'new' ? null : edit} equipments={equipments} onClose={() => setEdit(null)} />}
     </div>
   );

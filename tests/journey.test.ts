@@ -125,3 +125,81 @@ describe('catalogue, start day and untouched parts', () => {
     assert.equal(core.routeError(['cutting', 'welding', 'bending'], cat), null);
   });
 });
+
+describe('roll-up and import', () => {
+  const unit = (p: JourneyPart, kg?: number): JourneyPart => ({ ...p, ...(kg ? { unitKg: kg } : {}) });
+  test('roll-up per equipment and total: pieces, finished, waiting, progress by pieces when a weight is missing', () => {
+    const events = [ev('A', 'cutting', '2026-11-02', 5), ev('B', 'cutting', '2026-11-02', 2)];
+    const r = core.journeyRollup([shell, bracket], events, cat, '2026-11-06');
+    assert.equal(r.length, 2);
+    const total = r[r.length - 1];
+    assert.equal(total.equipment, '');
+    assert.equal(total.parts, 2);
+    assert.equal(total.pieces, 7);
+    assert.equal(total.finished, 0);
+    assert.equal(total.kgCoverage, 0);
+    assert.equal(total.waiting, 7); // 5 shells wait for bevelling, 2 brackets wait for sub-assembly
+    assert.equal(total.longestWait, 4);
+    assert.ok(total.progress > 0 && total.progress < 1);
+  });
+  test('progress is weighted by kg only when every part has a unit weight', () => {
+    const events = [ev('A', 'cutting', '2026-11-02', 5)];
+    const noKg = core.journeyRollup([shell, bracket], events, cat, '2026-11-06').pop()!;
+    const withKg = core.journeyRollup([unit(shell, 100), unit(bracket, 1)], events, cat, '2026-11-06').pop()!;
+    assert.equal(withKg.kg, 502);
+    assert.equal(withKg.kgCoverage, 1);
+    assert.ok(withKg.progress > noKg.progress); // the heavy part, the one that moved, counts more
+    const half = core.journeyRollup([unit(shell, 100), bracket], events, cat, '2026-11-06').pop()!;
+    assert.equal(half.kgCoverage, 0.5);
+  });
+  test('a part never touched is not counted as waiting', () => {
+    assert.equal(core.journeyRollup([shell], [], cat, '2026-11-06').pop()!.waiting, 0);
+  });
+  test('drafts become part cards: stable ids, issues explained, nothing invented', () => {
+    const r = core.partsFromDrafts('PAP', [
+      { equipment: 'TA01', rep: 'A', des: 'Shell', qty: 5, unitKg: 942, dims: { length: 6000, width: 1250, thickness: 16 } },
+      { equipment: 'TA01', rep: 'A', des: 'duplicate', qty: 1 },
+      { equipment: 'TA01', rep: 'C', des: 'bad qty', qty: 0 },
+      { equipment: '', rep: 'D', des: 'no equipment', qty: 1 },
+      { equipment: 'TA01', rep: 'E', des: 'plain', qty: 3 },
+    ], ['cutting', 'delivery']);
+    assert.deepEqual(r.parts.map((p) => p.id), ['ta01-a', 'ta01-e']);
+    assert.equal(r.parts[0].unitKg, 942);
+    assert.equal(r.parts[1].unitKg, undefined);
+    assert.equal(r.parts[1].dims, undefined);
+    assert.equal(r.issues.length, 3);
+  });
+});
+describe('journey Excel', () => {
+  test('export then re-import of the parts sheet gives the same parts; history keeps cancelled entries', async () => {
+    const io = await import('../src/features/journey/journeyIO.ts');
+    const parts = [{ ...shell, unitKg: 942 }, bracket];
+    const events = [ev('A', 'cutting', '2026-11-02', 5), ev('A', 'bevelling', '2026-11-03', 2, { voided: true })];
+    const bytes = await io.buildJourneyWorkbook({ project: 'PAP', catalogue: core.defaultCatalogue(), parts, events, today: '2026-11-06' });
+    const read = await io.readPartsList(bytes);
+    assert.deepEqual(read.issues, []);
+    assert.equal(read.drafts.length, 2);
+    const a = read.drafts.find((d) => d.rep === 'A')!;
+    assert.equal(a.qty, 5);
+    assert.equal(a.unitKg, 942);
+    assert.deepEqual(a.dims, { length: 6000, width: 1250, thickness: 16 });
+    assert.equal(read.drafts.find((d) => d.rep === 'B')!.unitKg, undefined);
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
+    const hist = wb.getWorksheet('Historique')!;
+    assert.equal(hist.rowCount, 3);
+    assert.equal(hist.getRow(3).getCell(9).value, 'oui');
+  });
+  test('a list without the required columns is explained, tanks give unit weights from line weights', async () => {
+    const io = await import('../src/features/journey/journeyIO.ts');
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('x').addRow(['foo', 'bar']);
+    const r = await io.readPartsList(new Uint8Array(await wb.xlsx.writeBuffer()));
+    assert.equal(r.drafts.length, 0);
+    assert.match(r.issues[0], /Aucune feuille/);
+    const d = io.draftsFromTanks([{ v: 1, project: 'PAP', code: 'T1', clientTag: '', name: 'T1', group: 'g', drawing: '', parts: [{ id: 'r1', rep: 'A', des: 'Shell', section: 'S', qty: 4, kg: 400, stages: {}, delivered: 0 }] } as never]);
+    assert.deepEqual(d, [{ equipment: 'T1', rep: 'A', des: 'Shell', qty: 4, unitKg: 100 }]);
+  });
+});
