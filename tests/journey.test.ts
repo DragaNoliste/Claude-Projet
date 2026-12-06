@@ -104,3 +104,24 @@ describe('progress follows the part own route', () => {
     assert.ok(Math.abs(p - (10 * 0.4) / total) < 1e-9);
   });
 });
+
+describe('catalogue, start day and untouched parts', () => {
+  test('a damaged catalogue is completed with the defaults', () => {
+    assert.equal(core.usableCatalogue(null).ops.length, core.DEFAULT_OPERATIONS.length);
+    assert.equal(core.usableCatalogue({ ops: [] }).ops.length, core.DEFAULT_OPERATIONS.length);
+    assert.equal(core.usableCatalogue({ ops: [{ key: 'machining', label: 'Usinage', kind: 'shop', weight: 5 }], templates: [] }).ops[0].key, 'machining');
+  });
+  test('start day: its own date, else its first entry, else today', () => {
+    assert.equal(core.startOf({ ...shell, since: '2026-11-01' }, [], '2026-12-01'), '2026-11-01');
+    assert.equal(core.startOf(shell, [ev('A', 'cutting', '2026-11-05', 1)], '2026-12-01'), '2026-11-05');
+    assert.equal(core.startOf(shell, [], '2026-12-01'), '2026-12-01');
+  });
+  test('a part never worked on is not a daily question; once started it is', () => {
+    assert.equal(core.dayQuestions([shell], [], '2026-11-10', '2026-11-01').length, 0);
+    const q = core.dayQuestions([shell], [ev('A', 'cutting', '2026-11-02', 3)], '2026-11-10', (p) => (p.id === 'A' ? '2026-11-01' : ''));
+    assert.deepEqual(q.map((x) => [x.op, x.pieces]).sort(), [['bevelling', 3], ['cutting', 2]]);
+  });
+  test('a route can be changed per part: the same operations in another order are valid', () => {
+    assert.equal(core.routeError(['cutting', 'welding', 'bending'], cat), null);
+  });
+});

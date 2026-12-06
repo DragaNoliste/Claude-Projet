@@ -21,13 +21,14 @@ import { AdminPage, PasswordModal } from './features/account/AdminPage';
 import { ProgressPage } from './features/progress/ProgressPage';
 import { BrandBand, BrandMark } from './shared/Brand';
 import { TanksPage } from './features/tanks/TanksPage';
+import { JourneyPage } from './features/journey/JourneyPage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { useNavigation, type NavTarget } from './shared/nav';
 import { useLiveState } from './shared/live';
 import { HistoryPanel } from './features/account/HistoryPanel';
 
 type LeftTab = 'project' | 'style' | 'export';
-type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'admin';
+type Mode = 'photos' | 'rapports' | 'parcours' | 'reservoirs' | 'avancement' | 'pilotage' | 'admin';
 
 export default function App() {
   const auth = useAuth();
@@ -40,6 +41,7 @@ export default function App() {
   // photo annotation (editors, used less often) behind an icon on the side of the screen.
   const modes: [Mode, string, string][] = [
     ['rapports', 'list', 'Rapports'],
+    ['parcours', 'route', 'Parcours'],
     ['reservoirs', 'layers', 'Réservoirs'],
     ['avancement', 'chart', 'Avancement'],
     ['pilotage', 'gauge', 'Pilotage'],
@@ -401,6 +403,10 @@ export default function App() {
         {mode === 'rapports' ? (
           <div className="flex-1">
             <ReportsApp key={users.current.id} users={users} style={project.style} onRegisterSave={setReportsSave} />
+          </div>
+        ) : mode === 'parcours' ? (
+          <div className="flex-1">
+            <JourneyPage />
           </div>
         ) : mode === 'reservoirs' ? (
           <div className="flex-1">

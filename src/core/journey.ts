@@ -37,6 +37,35 @@ export const DEFAULT_OPERATIONS: OperationDef[] = [
   { key: 'installation', label: 'Pose / montage', kind: 'site', weight: 10 },
 ];
 
+/** A saved route a part can start from (still editable on the part). */
+export interface RouteTemplate {
+  id: string;
+  name: string;
+  route: string[];
+}
+
+/** One per project: its operations and its route templates. */
+export interface Catalogue {
+  ops: OperationDef[];
+  templates: RouteTemplate[];
+}
+
+export const DEFAULT_TEMPLATES: RouteTemplate[] = [
+  { id: 'site', name: 'Pièce livrée telle quelle (pose chantier)', route: ['cutting', 'bevelling', 'bending', 'ndt', 'sandblasting', 'painting', 'delivery', 'installation'] },
+  { id: 'shop', name: 'Pièce assemblée en atelier', route: ['cutting', 'bevelling', 'bending', 'subassembly', 'assembly', 'welding', 'ndt', 'sandblasting', 'painting', 'delivery', 'installation'] },
+  { id: 'plain', name: 'Pièce simple (débitage → livraison)', route: ['cutting', 'delivery', 'installation'] },
+];
+
+export const defaultCatalogue = (): Catalogue => ({ ops: DEFAULT_OPERATIONS.map((o) => ({ ...o })), templates: DEFAULT_TEMPLATES.map((t) => ({ ...t, route: [...t.route] })) });
+
+/** Catalogue read from storage, completed when a field is missing (a damaged value never breaks a page). */
+export function usableCatalogue(c: Partial<Catalogue> | null | undefined): Catalogue {
+  const d = defaultCatalogue();
+  const ops = Array.isArray(c?.ops) && c!.ops.length ? c!.ops.filter((o) => o && typeof o.key === 'string' && o.key) : d.ops;
+  const templates = Array.isArray(c?.templates) ? c!.templates.filter((t) => t && Array.isArray(t.route)) : d.templates;
+  return { ops: ops.length ? ops : d.ops, templates };
+}
+
 export interface PartDims {
   /** mm */
   length?: number;
@@ -58,6 +87,8 @@ export interface JourneyPart {
   unitKg?: number;
   /** ordered operation keys for THIS part: some skip bending, some need sub-assembly… */
   route: string[];
+  /** day the part becomes available to work (ISO); empty = the day of its first entry */
+  since?: string;
 }
 
 export interface JourneyEvent {
@@ -235,9 +266,12 @@ export interface DayQuestion {
  * For each, the report asks one question: which operation was applied today, or "nothing" — which records a hold, and the
  * waiting time keeps counting. Pieces already worked or held on `date` are not asked again.
  */
-export function dayQuestions(parts: JourneyPart[], events: JourneyEvent[], date: string, start: string): DayQuestion[] {
+export function dayQuestions(parts: JourneyPart[], events: JourneyEvent[], date: string, start: string | ((p: JourneyPart) => string)): DayQuestion[] {
   const out: DayQuestion[] = [];
   for (const part of parts) {
+    // only parts already in progress are asked about (a part never touched is not a daily question)
+    if (!live(events, part.id).some((e) => e.kind === 'work')) continue;
+    const st = typeof start === 'function' ? start(part) : start;
     const answered = new Set(live(events, part.id).filter((e) => e.date === date).map((e) => e.op));
     const d = pieceDates(part, events);
     part.route.forEach((op, i) => {
@@ -246,7 +280,7 @@ export function dayQuestions(parts: JourneyPart[], events: JourneyEvent[], date:
       let since = '';
       for (let k = 0; k < part.qty; k++) {
         if (d[op][k]) continue;
-        const from = i === 0 ? start : d[part.route[i - 1]][k];
+        const from = i === 0 ? st : d[part.route[i - 1]][k];
         if (!from || from > date) continue;
         pieces++;
         if (!since || from < since) since = from;
@@ -255,4 +289,11 @@ export function dayQuestions(parts: JourneyPart[], events: JourneyEvent[], date:
     });
   }
   return out;
+}
+
+/** First day a part can be worked: its own since, otherwise its first entry, otherwise 	oday. */
+export function startOf(part: JourneyPart, events: JourneyEvent[], today: string): string {
+  if (part.since) return part.since;
+  const first = live(events, part.id).map((e) => e.date).sort()[0];
+  return first ?? today;
 }
