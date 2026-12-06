@@ -12,6 +12,7 @@ import { navigate } from '../../shared/nav';
 import { useAuth } from '../account/auth';
 import { frDate, type CostSettings, type Plan, type Planning, type ProjectPerf, type ScheduleStatus, type TankPerf } from '../../core';
 import type { ReportSettings } from '../reports/types';
+import { JourneyPilotage } from '../journey/JourneyPanel';
 
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? '—' : `${(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d })} %`);
 const num = (v: number, d = 0) => v.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -129,6 +130,8 @@ export function PerformancePage() {
           ))}
         </p>
       )}
+
+      <JourneyPilotage />
 
       {/* weeks of the selected project */}
       <div className="grid gap-4 xl:grid-cols-2">

@@ -30,6 +30,7 @@ import { addReportPhoto, deleteReportPhotos } from './photos';
 import { useAuth } from '../account/auth';
 import { RepCell, useNomenclatures } from './RepPicker';
 import { navigate } from '../../shared/nav';
+import { JourneyDaySection } from '../journey/JourneyDay';
 
 type Patch = (fn: (r: DailyReport) => DailyReport) => void;
 
@@ -609,6 +610,9 @@ export function DayView({ rs, style, onPhoto }: { rs: ReportsStore; style: Annot
             </div>
           </section>
         </div>
+
+        {/* ---------------- Part journey (operations done today, pieces waiting) */}
+        <JourneyDaySection projects={s.reportProjects} date={r.date} readOnly={ro} />
 
         {/* ---------------- Activities per project */}
         <section className="rounded-lg border border-navy-700 bg-navy-900/80">

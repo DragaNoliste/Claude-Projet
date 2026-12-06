@@ -39,3 +39,4 @@ export * from './calendar.ts';
 export * from './schedule.ts';
 export * from './tank3d.ts';
 export * from './reconcile.ts';
+export * from './journey.ts';

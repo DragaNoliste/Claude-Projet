@@ -70,6 +70,7 @@ const ICONS: Record<string, string> = {
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   zip: 'M6 3h9l4 4v14H6zM11 3v2h2v2h-2v2h2v2h-2v2',
   folder: 'M3 6h6l2 2h10v11H3z',
+  route: 'M6 19a2 2 0 100-4 2 2 0 000 4zM18 9a2 2 0 100-4 2 2 0 000 4zM8 17h6a3 3 0 000-6h-4a3 3 0 010-6h6',
   layers: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5',
   copyDown: 'M8 4h8v6h3l-7 7-7-7h3z M5 20h14',
   hash: 'M5 9h14M5 15h14M10 3L8 21M16 3l-2 18',

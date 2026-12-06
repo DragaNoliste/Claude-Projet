@@ -11,7 +11,7 @@ const clients = new Set();
 
 /** A "user" account with a space only receives the changes of that space (and the shared reference data). */
 const visible = (c, e) => {
-  if (c.site) return /^(partprogress|partweights|partsite|partreceipt):/.test(e.key); // site staff: only the parts follow-up
+  if (c.site) return /^(partprogress|partweights|partsite|partreceipt|journeycat|journeypart|journeyev):/.test(e.key); // site staff: only the parts follow-up
   if (!c.space) return true;
   const m = /^(report|reportSettings|lastProjectId):([^:]+)/.exec(e.key);
   if (m) return m[2] === c.space;

@@ -5,7 +5,7 @@
  */
 import { useEffect } from 'react';
 
-export type NavTarget = { mode: 'reservoirs'; tankId?: string; projet?: string; equipement?: string; excelKey?: string } | { mode: 'rapports'; date: string; space?: string } | { mode: 'avancement' };
+export type NavTarget = { mode: 'reservoirs'; tankId?: string; projet?: string; equipement?: string; excelKey?: string } | { mode: 'rapports'; date: string; space?: string } | { mode: 'avancement' } | { mode: 'parcours' };
 
 const EVENT = 'cp:navigate';
 let pending: NavTarget | null = null;

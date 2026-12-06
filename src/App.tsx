@@ -23,6 +23,7 @@ import { ProgressPage } from './features/progress/ProgressPage';
 import { BrandMark } from './shared/Brand';
 import { Bell, Breadcrumbs, CommandPalette, LivePill, SearchButton, SideRail, useCommandKey, usePendingConfirmations, type NavItem } from './shared/Shell';
 import { TanksPage } from './features/tanks/TanksPage';
+import { JourneyPage } from './features/journey/JourneyPage';
 import { PerformancePage } from './features/performance/PerformancePage';
 import { ScheduleApp } from './features/schedule/ScheduleApp';
 import { TrackingPage } from './features/schedule/TrackingPage';
@@ -31,7 +32,7 @@ import { useLiveState } from './shared/live';
 import { HistoryPanel } from './features/account/HistoryPanel';
 
 type LeftTab = 'project' | 'style' | 'export';
-type Mode = 'photos' | 'rapports' | 'reservoirs' | 'avancement' | 'pilotage' | 'planning' | 'suivi' | 'admin';
+type Mode = 'photos' | 'rapports' | 'parcours' | 'reservoirs' | 'avancement' | 'pilotage' | 'planning' | 'suivi' | 'admin';
 
 export default function App() {
   const auth = useAuth();
@@ -44,6 +45,7 @@ export default function App() {
   // photo annotation (editors, used less often) behind an icon on the side of the screen.
   const modes: [Mode, string, string][] = [
     ['rapports', 'list', 'Rapports'],
+    ['parcours', 'route', 'Parcours'],
     ['reservoirs', 'layers', 'Réservoirs'],
     ['avancement', 'chart', 'Avancement'],
     ['pilotage', 'gauge', 'Pilotage'],
@@ -425,6 +427,10 @@ export default function App() {
         {mode === 'rapports' ? (
           <div className="flex-1">
             <ReportsApp key={users.current.id} users={users} style={project.style} onRegisterSave={setReportsSave} />
+          </div>
+        ) : mode === 'parcours' ? (
+          <div className="flex-1">
+            <JourneyPage />
           </div>
         ) : mode === 'reservoirs' ? (
           <div className="flex-1">

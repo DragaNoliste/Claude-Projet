@@ -35,8 +35,8 @@ const keepVersion = (key, next, by) => {
   if (cur && cur.value !== next) q.histPut.run(key, cur.value, Date.now(), by);
 };
 
-const SITE_READ = /^(partprogress|partweights|partsite|partreceipt):/;
-const SITE_WRITE = /^(partsite|partreceipt):/;
+const SITE_READ = /^(partprogress|partweights|partsite|partreceipt|journeycat|journeypart|journeyev):/;
+const SITE_WRITE = /^(partsite|partreceipt|journeyev):/;
 /** What a "site" account may call. Anything not listed is refused. */
 const siteAllowed = (m, kind, key, url) => {
   if (kind === 'events') return m === 'GET';
